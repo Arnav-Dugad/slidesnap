@@ -28,17 +28,25 @@ function chunkFor(v: Mp4Video, i: number, data: Uint8Array): EncodedVideoChunk {
   })
 }
 
-function backpressure(decoder: VideoDecoder, max = 20): Promise<void> | null {
-  if (decoder.decodeQueueSize <= max) return null
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer)
-      decoder.removeEventListener('dequeue', done)
-      resolve()
-    }
-    const timer = setTimeout(done, 15)
-    decoder.addEventListener('dequeue', done)
-  })
+/**
+ * Wait until the decoder's queue is back under `max`. The feeding loop must
+ * not run ahead of a slow (software) decoder: the queue would then grow
+ * without bound, holding the whole compressed video in memory, and progress
+ * would stall. The timer only guards against a missed `dequeue` event; the
+ * queue size is re-checked every time.
+ */
+async function backpressure(decoder: VideoDecoder, max = 12): Promise<void> {
+  while (decoder.state === 'configured' && decoder.decodeQueueSize > max) {
+    await new Promise<void>((resolve) => {
+      const done = () => {
+        clearTimeout(timer)
+        decoder.removeEventListener('dequeue', done)
+        resolve()
+      }
+      const timer = setTimeout(done, 50)
+      decoder.addEventListener('dequeue', done)
+    })
+  }
 }
 
 export interface ScanHooks {
@@ -85,12 +93,12 @@ export async function scanMp4(v: Mp4Video, file: File, intervalSec: number, hook
       const s = v.samples[i]
       const data = await reader.read(s.offset, s.size)
       decoder.decode(chunkFor(v, i, data))
-      const bp = backpressure(decoder)
-      if (bp) await bp
+      await backpressure(decoder)
       const now = performance.now()
       if (now - lastProgress > 120) {
         lastProgress = now
-        hooks.onProgress(Math.max(0, i - decoder.decodeQueueSize), v.samples.length)
+        // Frames actually decoded, not merely queued.
+        hooks.onProgress(outputs, v.samples.length)
       }
     }
     await decoder.flush()
@@ -145,7 +153,11 @@ export async function grabMp4(
 
   const reader = new WindowedReader(file, 4 * 1024 * 1024)
   let error: unknown = null
-  let wants = new Map<number, number[]>()
+  // Wanted presentation timestamps across all groups (they are unique), so
+  // groups can be decoded back to back with a single flush at the end:
+  // flushing after every group costs a full decoder round-trip each time.
+  const wants = new Map<number, number[]>()
+  for (const g of groups.values()) for (const [ts, t] of g.wants) wants.set(ts, [...(wants.get(ts) ?? []), ...t])
   const pending: Promise<void>[] = []
   const decoder = new VideoDecoder({
     output: (frame) => {
@@ -167,17 +179,17 @@ export async function grabMp4(
   try {
     for (const [start, g] of [...groups.entries()].sort((a, b) => a[0] - b[0])) {
       if (isCancelled()) return
-      wants = g.wants
       for (let i = start; i <= g.end; i++) {
         if (error) throw error
         const s = v.samples[i]
         decoder.decode(chunkFor(v, i, await reader.read(s.offset, s.size)))
-        const bp = backpressure(decoder)
-        if (bp) await bp
+        await backpressure(decoder)
       }
-      await decoder.flush()
-      await Promise.all(pending.splice(0))
+      // Keep the number of frames being processed bounded.
+      if (pending.length >= 6) await Promise.all(pending.splice(0))
     }
+    await decoder.flush()
+    await Promise.all(pending.splice(0))
     if (error) throw error
   } finally {
     if (decoder.state !== 'closed') decoder.close()

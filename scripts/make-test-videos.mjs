@@ -81,8 +81,56 @@ function slideSvg(id, w, h, opts = {}) {
 }
 
 const cache = new Map()
+/** A photo-like picture (gradients, shapes, fine texture) for the screen-recording video. */
+function photoSvg(id, w, h) {
+  let seed = id * 9973 + 17
+  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const hue = Math.floor(r() * 360)
+  const blobs = Array.from({ length: 14 }, () => {
+    const c = `hsl(${Math.floor(hue + r() * 160)},${40 + Math.floor(r() * 50)}%,${25 + Math.floor(r() * 55)}%)`
+    return `<ellipse cx="${(r() * w).toFixed(0)}" cy="${(r() * h).toFixed(0)}" rx="${(w * (0.05 + r() * 0.2)).toFixed(0)}" ry="${(h * (0.05 + r() * 0.2)).toFixed(0)}" fill="${c}" opacity="${(0.55 + r() * 0.45).toFixed(2)}"/>`
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">
+    <defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue},55%,62%)"/><stop offset="1" stop-color="hsl(${(hue + 70) % 360},45%,30%)"/></linearGradient>
+    <pattern id="tex" width="6" height="6" patternUnits="userSpaceOnUse"><rect width="3" height="6" fill="#fff" opacity=".07"/></pattern></defs>
+    <rect width="100%" height="100%" fill="url(#bg)"/>${blobs}<rect width="100%" height="100%" fill="url(#tex)"/>
+    <text x="${w * 0.72}" y="${h * 0.94}" font-size="${h * 0.05}" fill="#ff5a1f" font-family="Consolas, monospace">${String(10 + (id % 20)).padStart(2, '0')} 10 2010</text></svg>`
+}
+
+/**
+ * A photo as it appears in a screen recording: inside an application window
+ * (title bar, toolbar icons, dark panels, taskbar) or a fullscreen viewer
+ * (black bars, a "next" button and the mouse cursor on the right).
+ */
+async function framedPhoto(id, w, h, mode) {
+  const s = w / 1280
+  if (mode === 'viewer') {
+    const pw = Math.round(h * 4 / 3)
+    const photo = await sharp(Buffer.from(photoSvg(id, pw, h))).png().toBuffer()
+    const ui = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect x="${w - 30 * s}" y="${h / 2 - 22 * s}" width="${16 * s}" height="${44 * s}" rx="${4 * s}" fill="#3a3a3a"/><path d="M${w - 25 * s} ${h / 2 - 8 * s} l${8 * s} ${8 * s} l${-8 * s} ${8 * s}" stroke="#ddd" stroke-width="${2 * s}" fill="none"/><path d="M${w - 40 * s} ${h * 0.7} l0 ${22 * s} l${6 * s} ${-6 * s} l${8 * s} ${10 * s} l${3 * s} ${-2 * s} l${-7 * s} ${-10 * s} l${8 * s} 0 z" fill="#e23" /></svg>`
+    return sharp({ create: { width: w, height: h, channels: 4, background: '#000000' } })
+      .composite([{ input: photo, left: Math.round((w - pw) / 2), top: 0 }, { input: Buffer.from(ui), left: 0, top: 0 }])
+      .ensureAlpha().raw().toBuffer()
+  }
+  const pw = Math.round(640 * s)
+  const ph = Math.round(480 * s)
+  const photo = await sharp(Buffer.from(photoSvg(id, pw, ph))).png().toBuffer()
+  const icons = Array.from({ length: 8 }, (_, i) => `<rect x="${(520 + i * 34) * s}" y="${14 * s}" width="${14 * s}" height="${14 * s}" rx="${3 * s}" fill="#c9cbe0"/>`).join('')
+  const tasks = Array.from({ length: 16 }, (_, i) => `<rect x="${(420 + i * 28) * s}" y="${h - 36 * s}" width="${20 * s}" height="${20 * s}" rx="${4 * s}" fill="hsl(${i * 37},60%,45%)"/>`).join('')
+  const chrome = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="#20232f"/>
+    <rect width="100%" height="${42 * s}" fill="#2a2d3a"/>${icons}<text x="${20 * s}" y="${27 * s}" font-size="${14 * s}" fill="#c9cbe0" font-family="Segoe UI, Arial">DSC0${8000 + id}.jpg</text>
+    <rect y="${h - 48 * s}" width="100%" height="${48 * s}" fill="#d4d6e4"/>${tasks}</svg>`
+  return sharp(Buffer.from(chrome))
+    .composite([{ input: photo, left: Math.round((w - pw) / 2 + 40 * s), top: Math.round(90 * s) }])
+    .ensureAlpha().raw().toBuffer()
+}
+
 async function slidePixels(id, w, h, opts = {}) {
   const key = `${id}:${w}x${h}:${JSON.stringify(opts)}`
+  if (opts.frame) {
+    if (!cache.has(key)) cache.set(key, await framedPhoto(id, w, h, opts.frame))
+    return cache.get(key)
+  }
   if (!cache.has(key)) {
     let img = sharp(Buffer.from(slideSvg(id, opts.contentW ?? w, opts.contentH ?? h, opts)))
     if (opts.contentW) {
@@ -211,7 +259,8 @@ async function build(name, spec) {
   }
   ff.stdin.end()
   await new Promise((r, j) => ff.on('close', (code) => (code === 0 ? r() : j(new Error(`ffmpeg exited ${code}`)))))
-  const unique = new Set(holds.map((h) => `${h.slide}:${JSON.stringify(h.opts ?? {})}`)).size
+  // `uid` marks the same picture shown in different framings (one unique slide).
+  const unique = new Set(holds.map((h) => h.uid ?? `${h.slide}:${JSON.stringify(h.opts ?? {})}`)).size
   console.log(`✓ ${name}  ${holds.length} slides (${unique} unique), ${(frame / fps).toFixed(1)}s`)
   return { file: name, slides: holds.length, unique, duration: frame / fps, truth, notes: spec.notes }
 }
@@ -277,6 +326,20 @@ const VIDEOS = {
     steps: seq(
       Array.from({ length: 36 }, (_, i) => ({ slide: 50 + i, sec: 3 + ((i * 7) % 10), kb: i % 9 === 4 })),
       (i) => [{ t: 'cut' }, { t: 'fade', sec: 1 }, { t: 'black', sec: 1 }, { t: 'push', sec: 0.6 }][i % 4],
+    ),
+  },
+  '09-screen-recording.mp4': {
+    gop: 250,
+    notes: 'Screen recording of a photo viewer: photos in an app window, then fullscreen between black bars with on-screen controls; one photo shown in both framings, quick 0.5s steps, a repeat. Smart crop turns on by itself.',
+    steps: seq(
+      [
+        { slide: 60, sec: 3, opts: { frame: 'window' }, uid: 'p60' },
+        { slide: 60, sec: 2, opts: { frame: 'viewer' }, uid: 'p60' },
+        ...[61, 62, 63, 64, 65].map((id, i) => ({ slide: id, sec: [1.2, 0.5, 0.5, 0.5, 1.2][i], opts: { frame: 'viewer' }, uid: `p${id}` })),
+        { slide: 66, sec: 2, opts: { frame: 'window' }, uid: 'p66' },
+        ...[67, 68, 61].map((id) => ({ slide: id, sec: 1.4, opts: { frame: 'viewer' }, uid: `p${id}` })),
+      ],
+      { t: 'cut' },
     ),
   },
 }

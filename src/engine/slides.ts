@@ -1,9 +1,10 @@
 /**
  * From runs to slides: pick candidate frames, score confidence, hash, and flag duplicates.
  */
+import { boxIoU, type Box } from './content'
 import { diffParts, frameDiff } from './diff'
 import { dHash, hamming, pHash, type Hash64 } from './hash'
-import { isBlank, type Signature } from './signature'
+import { CONTENT_H, CONTENT_W, isBlank, type Signature } from './signature'
 import { segment, type Run, type SegmentParams, type Segmentation } from './segment'
 
 export interface RunInfo {
@@ -25,8 +26,17 @@ export interface RunInfo {
   confidence: number
   /** Steady non-zero motion within the run (e.g. Ken Burns). */
   motion: boolean
-  /** Index (into the runs array) of the earlier slide this repeats. */
+  /**
+   * Index (into the runs array) of the slide this repeats. Usually an earlier
+   * one; when the same content appears in several framings (e.g. in a window,
+   * then fullscreen) the largest framing is kept as the original.
+   */
   duplicateOf: number | null
+  /** Where the content sits in the frame (null = fills it, undefined = not measured). */
+  box?: Box | null
+  /** Content thumbnail (CONTENT_W×CONTENT_H luma) and its pixel aspect ratio. */
+  cgray?: Uint8Array
+  caspect?: number
 }
 
 export interface Analysis {
@@ -36,6 +46,13 @@ export interface Analysis {
   d1: Float32Array
   times: Float32Array
   runs: RunInfo[]
+  /**
+   * The video shows its slides inside something (bars, a viewer, an app
+   * window) consistently enough to crop to the content.
+   */
+  contentMode: boolean
+  /** The most common content box (the main layout), when contentMode. */
+  layout: Box | null
 }
 
 export const DUP_DHASH = 8
@@ -102,7 +119,18 @@ export function deriveRuns(sigs: Signature[], runs: Run[], seg: Pick<Segmentatio
     const confidence = clamp01(0.45 * boundary + 0.35 * stability + 0.2 * durScore)
 
     const rep = sigs[repIdx]
+    // Content measurement: the measured sample nearest the representative.
+    let cs: Signature | null = null
+    for (let d = 0; d <= r.endIdx - r.startIdx && !cs; d++)
+      for (const i of [repIdx - d, repIdx + d])
+        if (i >= r.startIdx && i <= r.endIdx && sigs[i].box !== undefined) {
+          cs = sigs[i]
+          break
+        }
     return {
+      box: cs ? cs.box : undefined,
+      cgray: cs?.cgray,
+      caspect: cs?.caspect,
       key: `${r.startIdx}-${r.endIdx}`,
       startIdx: r.startIdx,
       endIdx: r.endIdx,
@@ -119,8 +147,30 @@ export function deriveRuns(sigs: Signature[], runs: Run[], seg: Pick<Segmentatio
       duplicateOf: null,
     }
   })
-  markDuplicates(sigs, infos, T)
+  markDuplicates(sigs, infos, T, contentLayout(infos).contentMode)
   return infos
+}
+
+/**
+ * Does the video show its slides inside something (bars, a viewer, a window)?
+ * Only when the same content box recurs across many slides: in an ordinary
+ * slide deck, the odd picture slide may look boxed, but never consistently.
+ */
+export function contentLayout(infos: RunInfo[]): { contentMode: boolean; layout: Box | null } {
+  const measured = infos.filter((r) => r.box !== undefined)
+  let layout: Box | null = null
+  let best = 0
+  for (const r of measured) {
+    const rb = r.box
+    if (!rb) continue
+    const n = measured.reduce((c, o) => c + (o.box && boxIoU(o.box, rb) >= 0.9 ? 1 : 0), 0)
+    if (n > best) {
+      best = n
+      layout = rb
+    }
+  }
+  const contentMode = best >= 2 && best >= measured.length * 0.4
+  return { contentMode, layout: contentMode ? layout : null }
 }
 
 export function isDuplicatePair(a: Signature, ah: [Hash64, Hash64], b: Signature, bh: [Hash64, Hash64], threshold: number): boolean {
@@ -129,29 +179,136 @@ export function isDuplicatePair(a: Signature, ah: [Hash64, Hash64], b: Signature
   return p.score < threshold && p.pixel < DUP_LIMITS.pixel && p.hist < DUP_LIMITS.hist && p.local < DUP_LIMITS.local
 }
 
-/** Flag runs that repeat an earlier, non-adjacent slide. */
-export function markDuplicates(sigs: Signature[], infos: RunInfo[], threshold: number): void {
-  for (let i = 0; i < infos.length; i++) {
-    infos[i].duplicateOf = null
-    for (let j = 0; j < i; j++) {
-      if (infos[j].duplicateOf !== null) continue
-      if (isDuplicatePair(sigs[infos[i].repIdx], [infos[i].dhash, infos[i].phash], sigs[infos[j].repIdx], [infos[j].dhash, infos[j].phash], threshold)) {
-        infos[i].duplicateOf = j
-        break
-      }
+/**
+ * Resample a sub-window of a content thumbnail back to full thumbnail size
+ * (bilinear). `fx/fy` are the window's size as a fraction, `ox/oy` its offset.
+ */
+function window(g: Uint8Array, fx: number, fy: number, ox: number, oy: number): Float32Array {
+  const W = CONTENT_W
+  const H = CONTENT_H
+  const out = new Float32Array(W * H)
+  for (let y = 0; y < H; y++) {
+    const sy = Math.min(H - 1, (oy + ((y + 0.5) / H) * fy) * H - 0.5)
+    const y0 = Math.max(0, Math.floor(sy))
+    const y1 = Math.min(H - 1, y0 + 1)
+    const wy = Math.max(0, sy - y0)
+    for (let x = 0; x < W; x++) {
+      const sx = Math.min(W - 1, (ox + ((x + 0.5) / W) * fx) * W - 0.5)
+      const x0 = Math.max(0, Math.floor(sx))
+      const x1 = Math.min(W - 1, x0 + 1)
+      const wx = Math.max(0, sx - x0)
+      const a = g[y0 * W + x0] * (1 - wx) + g[y0 * W + x1] * wx
+      const b = g[y1 * W + x0] * (1 - wx) + g[y1 * W + x1] * wx
+      out[y * W + x] = a * (1 - wy) + b * wy
     }
+  }
+  return out
+}
+
+/** Normalised cross-correlation and mean absolute difference (0..1) of two images. */
+function similarity(a: ArrayLike<number>, b: ArrayLike<number>): { ncc: number; mad: number } {
+  const n = a.length
+  let ma = 0
+  let mb = 0
+  for (let i = 0; i < n; i++) {
+    ma += a[i]
+    mb += b[i]
+  }
+  ma /= n
+  mb /= n
+  let sab = 0
+  let saa = 0
+  let sbb = 0
+  let mad = 0
+  for (let i = 0; i < n; i++) {
+    const da = a[i] - ma
+    const db = b[i] - mb
+    sab += da * db
+    saa += da * da
+    sbb += db * db
+    mad += Math.abs(a[i] - b[i])
+  }
+  const ncc = saa > 0 && sbb > 0 ? sab / Math.sqrt(saa * sbb) : 0
+  return { ncc, mad: mad / n / 255 }
+}
+
+/**
+ * Same content shown in a different framing (window vs fullscreen, a viewer
+ * that crops the picture a little)? One framing may show only part of the
+ * other, so the larger view is cropped to the other's aspect ratio at a few
+ * alignments before comparing.
+ */
+export function isSameContent(a: RunInfo, b: RunInfo): boolean {
+  if (boxIoU(a.box ?? null, b.box ?? null) >= 0.97) return false // same framing: the full-frame test decides
+  const s = contentSimilarity(a, b)
+  return !!s && s.ncc > SAME_CONTENT.ncc && s.mad < SAME_CONTENT.mad
+}
+
+export const SAME_CONTENT = { ncc: 0.85, mad: 0.08 }
+
+/** Best alignment of two runs' content thumbnails (null when not comparable). */
+export function contentSimilarity(a: RunInfo, b: RunInfo): { ncc: number; mad: number } | null {
+  if (!a.cgray || !b.cgray || !a.caspect || !b.caspect) return null
+  const ratio = a.caspect / b.caspect
+  if (ratio > 1.35 || ratio < 1 / 1.35) return null
+  const trials: Array<[Float32Array | Uint8Array, Float32Array | Uint8Array]> = []
+  if (Math.abs(ratio - 1) < 0.02) trials.push([a.cgray, b.cgray])
+  else {
+    // The narrower (taller) one may show more height, or the wider one more width.
+    const [tall, wide] = ratio < 1 ? [a, b] : [b, a]
+    const f = Math.min(tall.caspect!, wide.caspect!) / Math.max(tall.caspect!, wide.caspect!)
+    for (const o of [0, 0.5, 1]) {
+      trials.push([window(tall.cgray!, 1, f, 0, (1 - f) * o), wide.cgray!])
+      trials.push([tall.cgray!, window(wide.cgray!, f, 1, (1 - f) * o, 0)])
+    }
+  }
+  let best: { ncc: number; mad: number } | null = null
+  for (const [p, q] of trials) {
+    const s = similarity(p, q)
+    if (!best || s.ncc - s.mad > best.ncc - best.mad) best = s
+  }
+  return best
+}
+
+const area = (r: RunInfo) => (r.box ? r.box.w * r.box.h : 1)
+
+/**
+ * Flag runs that repeat another slide. Matching runs are grouped; in each
+ * group the largest framing is the original (the earliest when framings are
+ * equal), the rest point to it.
+ */
+export function markDuplicates(sigs: Signature[], infos: RunInfo[], threshold: number, contentMode = false): void {
+  const parent = infos.map((_, i) => i)
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
+  for (let i = 0; i < infos.length; i++)
+    for (let j = 0; j < i; j++) {
+      if (find(i) === find(j)) continue
+      const same = isDuplicatePair(sigs[infos[i].repIdx], [infos[i].dhash, infos[i].phash], sigs[infos[j].repIdx], [infos[j].dhash, infos[j].phash], threshold)
+      if (same || (contentMode && isSameContent(infos[i], infos[j]))) parent[find(i)] = find(j)
+    }
+  const groups = new Map<number, number[]>()
+  infos.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]))
+  for (const r of infos) r.duplicateOf = null
+  for (const members of groups.values()) {
+    if (members.length < 2) continue
+    // Largest framing wins; a framing must be clearly larger to beat an earlier one.
+    let orig = members[0]
+    for (const m of members) if (area(infos[m]) > area(infos[orig]) * 1.15) orig = m
+    for (const m of members) if (m !== orig) infos[m].duplicateOf = orig
   }
 }
 
 export function analyze(sigs: Signature[], params: SegmentParams, duration?: number): Analysis {
   const seg = segment(sigs, params)
+  const runs = deriveRuns(sigs, seg.runs, seg, duration)
   return {
     threshold: seg.threshold,
     noise: seg.noise,
     fps: seg.fps,
     d1: seg.d1,
     times: Float32Array.from(sigs, (s) => s.t),
-    runs: deriveRuns(sigs, seg.runs, seg, duration),
+    runs,
+    ...contentLayout(runs),
   }
 }
 
@@ -162,12 +319,14 @@ export function analyzeRuns(sigs: Signature[], runs: Run[], params: SegmentParam
     .map((r) => ({ startIdx: Math.max(0, r.startIdx), endIdx: Math.min(sigs.length - 1, r.endIdx) }))
     .filter((r) => r.endIdx >= r.startIdx)
     .sort((a, b) => a.startIdx - b.startIdx)
+  const derived = deriveRuns(sigs, clean, seg, duration)
   return {
     threshold: seg.threshold,
     noise: seg.noise,
     fps: seg.fps,
     d1: seg.d1,
     times: Float32Array.from(sigs, (s) => s.t),
-    runs: deriveRuns(sigs, clean, seg, duration),
+    runs: derived,
+    ...contentLayout(derived),
   }
 }

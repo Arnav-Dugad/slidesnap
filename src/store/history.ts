@@ -3,7 +3,7 @@
  * key so re-saving a session after edits only rewrites a small record.
  */
 import { createStore, del, get, set, keys } from 'idb-keyval'
-import type { RunInfo } from '../engine/slides'
+import type { Analysis, RunInfo } from '../engine/slides'
 import type { VideoMeta } from '../worker/protocol'
 import { useApp, type ManualSlide, type SlideImage } from './app'
 import { toast } from './ui'
@@ -30,13 +30,15 @@ interface SessionRecord {
   meta: VideoMeta
   poster: Blob | null
   sensitivity: number
-  analysis: { threshold: number; noise: number; fps: number; d1: Float32Array; times: Float32Array }
+  analysis: { threshold: number; noise: number; fps: number; d1: Float32Array; times: Float32Array; contentMode?: boolean; layout?: Analysis['layout'] }
   runs: RunInfo[]
   imageKeys: string[]
   manual: Array<Omit<ManualSlide, 'image'>>
   removed: string[]
   order: string[] | null
   showDuplicates: boolean
+  /** Whether the saved images were cropped (absent on old records). */
+  smartCrop?: boolean
 }
 
 const written = new Set<string>()
@@ -71,13 +73,14 @@ export async function saveCurrentSession(): Promise<void> {
       meta: s.meta,
       poster,
       sensitivity: s.sensitivity,
-      analysis: { threshold: s.analysis.threshold, noise: s.analysis.noise, fps: s.analysis.fps, d1: s.analysis.d1, times: s.analysis.times },
+      analysis: { threshold: s.analysis.threshold, noise: s.analysis.noise, fps: s.analysis.fps, d1: s.analysis.d1, times: s.analysis.times, contentMode: s.analysis.contentMode, layout: s.analysis.layout },
       runs: s.runs,
       imageKeys: Object.keys(allImages),
       manual: s.manual.map(({ id: mid, t }) => ({ id: mid, t })),
       removed: s.removed,
       order: s.order,
       showDuplicates: s.showDuplicates,
+      smartCrop: s.smartCrop,
     }
     await set(`session:${id}`, rec, store)
     const firstRun = allImages[s.runs[0]?.key] ? s.runs[0] : s.runs.find((r) => allImages[r.key])
@@ -136,13 +139,14 @@ export async function openSession(id: string): Promise<boolean> {
     mode: rec.meta.decoder,
     posterUrl: rec.poster ? URL.createObjectURL(rec.poster) : null,
     sensitivity: rec.sensitivity,
-    analysis: { ...rec.analysis, runs: rec.runs },
+    analysis: { contentMode: false, layout: null, ...rec.analysis, runs: rec.runs },
     runs: rec.runs,
     images,
     manual: rec.manual.filter((m) => images[m.id]).map((m) => ({ ...m, image: images[m.id] })),
     removed: rec.removed,
     order: rec.order,
     showDuplicates: rec.showDuplicates,
+    smartCrop: rec.smartCrop ?? Object.values(images).some((i) => i.crop),
     finishedAt: 0,
   })
   return true

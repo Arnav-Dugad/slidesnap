@@ -1,6 +1,7 @@
 import type { SegmentParams } from '../engine/segment'
 import type { Analysis } from '../engine/slides'
-import type { FromWorker, GrabbedImage, GrabItem, LiveThumb, ToWorker } from './protocol'
+import type { FromWorker, GrabbedImage, GrabItem, LiveThumb, ToWorker, CropPlan } from './protocol'
+import type { Box } from '../engine/content'
 
 type Opened = Extract<FromWorker, { type: 'opened' }>
 type Progress = Extract<FromWorker, { type: 'progress' }>
@@ -117,16 +118,16 @@ export class EngineClient {
     return p
   }
 
-  grab(items: GrabItem[], smartCrop: boolean, onImage: (img: GrabbedImage | null, key: string) => void): Promise<void> {
+  grab(items: GrabItem[], crop: CropPlan, onImage: (img: GrabbedImage | null, key: string) => void): Promise<void> {
     const id = ++this.seq
     this.onImage.set(id, onImage)
     const p = this.wait<void>(`grab:${id}`)
-    this.send({ type: 'grab', id, items, smartCrop })
+    this.send({ type: 'grab', id, items, crop })
     return p
   }
 
   /** Pick the sharpest of the given full-resolution bitmaps and encode it. */
-  encode(key: string, frames: Array<{ t: number; bitmap: ImageBitmap }>, smartCrop: boolean): Promise<GrabbedImage | null> {
+  encode(key: string, frames: Array<{ t: number; bitmap: ImageBitmap }>, crop: CropPlan, box?: Box | null): Promise<GrabbedImage | null> {
     const id = ++this.seq
     return new Promise((resolve, reject) => {
       this.onImage.set(id, (img) => {
@@ -135,7 +136,7 @@ export class EngineClient {
       })
       this.waiters.set(`encode:${id}`, { resolve: () => {}, reject })
       this.send(
-        { type: 'encode', id, key, frames, smartCrop },
+        { type: 'encode', id, key, frames, crop, box },
         frames.map((f) => f.bitmap),
       )
     }).finally(() => this.waiters.delete(`encode:${id}`)) as Promise<GrabbedImage | null>

@@ -5,7 +5,7 @@
  */
 import { workSize } from '../engine/signature'
 import type { EngineClient } from '../worker/client'
-import type { GrabbedImage, GrabItem } from '../worker/protocol'
+import type { GrabbedImage, GrabItem, CropPlan } from '../worker/protocol'
 
 export class PlaybackError extends Error {}
 
@@ -111,12 +111,12 @@ export class VideoElementSource {
     return createImageBitmap(this.video)
   }
 
-  async grab(items: GrabItem[], client: EngineClient, smartCrop: boolean, onImage: (img: GrabbedImage | null, key: string) => void, isCancelled: () => boolean) {
+  async grab(items: GrabItem[], client: EngineClient, crop: CropPlan, onImage: (img: GrabbedImage | null, key: string) => void, isCancelled: () => boolean) {
     for (const it of items) {
       if (isCancelled()) return
       const frames = []
       for (const t of it.times) frames.push({ t, bitmap: await this.capture(t) })
-      onImage(await client.encode(it.key, frames, smartCrop), it.key)
+      onImage(await client.encode(it.key, frames, crop, it.box), it.key)
     }
   }
 

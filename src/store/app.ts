@@ -4,7 +4,7 @@ import type { RunInfo, Analysis } from '../engine/slides'
 import { PRESETS } from '../engine/stats'
 import { formatEta } from '../lib/format'
 import { EngineClient, EngineError } from '../worker/client'
-import type { DecoderKind, GrabbedImage, GrabItem, VideoMeta } from '../worker/protocol'
+import type { CropPlan, DecoderKind, GrabbedImage, GrabItem, VideoMeta } from '../worker/protocol'
 import { toast, useUi } from './ui'
 
 export type Stage = 'landing' | 'loading' | 'processing' | 'results' | 'error'
@@ -107,6 +107,17 @@ let pauseResolvers: Array<() => void> = []
 let cancelled = false
 let grabToken = 0
 
+const SMART_CROP_KEY = 'slidesnap:smartCrop'
+/** The user's explicit Smart crop choice, if they ever made one. */
+function smartCropPref(): 'on' | 'off' | null {
+  try {
+    const v = localStorage.getItem(SMART_CROP_KEY)
+    return v === 'on' || v === 'off' ? v : null
+  } catch {
+    return null
+  }
+}
+
 const urls = new Set<string>()
 function objectUrl(b: Blob): string {
   const u = URL.createObjectURL(b)
@@ -187,14 +198,36 @@ export const useApp = create<AppState>((set, get) => {
     })
   }
 
+  /** How captured frames are cropped: Smart crop on/off, and to what. */
+  function cropPlan(): CropPlan {
+    const { smartCrop, analysis } = get()
+    return { enabled: smartCrop, content: !!analysis?.contentMode, layout: analysis?.layout ?? null }
+  }
+
   /** Grab full-resolution images for any run that doesn't have one yet. */
   async function grabMissing(reportProgress: boolean) {
-    const { runs, images, pending, smartCrop } = get()
-    const items: GrabItem[] = runs.filter((r) => !images[r.key] && !pending[r.key]).map((r) => ({ key: r.key, times: r.candidates }))
+    const { runs, images, pending } = get()
+    const crop = cropPlan()
+    const items: GrabItem[] = runs
+      .filter((r) => !images[r.key] && !pending[r.key])
+      .map((r) => ({ key: r.key, times: r.candidates, ref: r.repIdx, motion: r.motion, box: r.box }))
     if (!items.length || !client) return
     const token = ++grabToken
     set((s) => ({ pending: { ...s.pending, ...Object.fromEntries(items.map((i) => [i.key, true as const])) } }))
     const started = performance.now()
+    if (reportProgress)
+      set({
+        progress: {
+          phase: 'grab',
+          done: 0,
+          total: items.length,
+          rate: 0,
+          rateLabel: 'starting…',
+          startedAt: started,
+          eta: Infinity,
+          samples: get().analysis?.times.length ?? 0,
+        },
+      })
     let done = 0
     const onImage = (img: GrabbedImage | null, key: string) => {
       if (token !== grabToken) return
@@ -224,8 +257,8 @@ export const useApp = create<AppState>((set, get) => {
       }
     }
     try {
-      if (fallback) await fallback.grab(items, client, smartCrop, onImage, () => token !== grabToken)
-      else await client.grab(items, smartCrop, onImage)
+      if (fallback) await fallback.grab(items, client, crop, onImage, () => token !== grabToken)
+      else await client.grab(items, crop, onImage)
     } finally {
       if (token === grabToken) set({ pending: {} })
     }
@@ -310,6 +343,10 @@ export const useApp = create<AppState>((set, get) => {
     // ── Analysis ──
     const analysis = await client.analyze(params())
     set({ analysis, runs: analysis.runs })
+    // Screen recordings / letterboxed videos: crop to the picture unless the
+    // user has made their own choice before.
+    const autoCrop = analysis.contentMode && smartCropPref() === null && !get().smartCrop
+    if (autoCrop) set({ smartCrop: true })
 
     // ── Pass 2 ──
     await grabMissing(true)
@@ -318,6 +355,16 @@ export const useApp = create<AppState>((set, get) => {
     const unique = analysis.runs.filter((r) => r.duplicateOf === null).length
     const dups = analysis.runs.length - unique
     ui.announce(`Done. Found ${unique} unique slides${dups ? ` and ${dups} duplicates` : ''}.`)
+    if (autoCrop)
+      toast(
+        {
+          kind: 'info',
+          title: 'Cropped to the picture',
+          body: 'This looks like a screen recording or a letterboxed video, so Smart crop trimmed the surroundings.',
+          action: { label: 'Keep full frame', run: () => void get().setSmartCrop(false) },
+        },
+        9000,
+      )
     get().live.forEach((l) => URL.revokeObjectURL(l.url))
     set({ live: [] })
     void import('./history').then((h) => h.saveCurrentSession())
@@ -327,14 +374,15 @@ export const useApp = create<AppState>((set, get) => {
     ...initial,
     sensitivity: PRESETS.balanced.value,
     sampleFps: 5,
-    smartCrop: false,
+    smartCrop: smartCropPref() === 'on',
     showDuplicates: false,
     finishedAt: 0,
 
     loadFile: async (file) => {
       teardown()
       revokeAll()
-      set({ ...initial, stage: 'loading', file })
+      // An automatic Smart crop from the previous video doesn't carry over.
+      set({ ...initial, stage: 'loading', file, smartCrop: smartCropPref() === 'on' })
       try {
         await runPipeline(file)
       } catch (e) {
@@ -378,6 +426,8 @@ export const useApp = create<AppState>((set, get) => {
     },
 
     setSmartCrop: async (v) => {
+      if (v === get().smartCrop) return
+      localStorage.setItem(SMART_CROP_KEY, v ? 'on' : 'off')
       set({ smartCrop: v })
       if (get().stage !== 'results' || !client) return
       // Images depend on the crop setting: re-grab everything.
@@ -426,7 +476,7 @@ export const useApp = create<AppState>((set, get) => {
         return
       }
       const id = `m-${t.toFixed(3)}`
-      const img = await client.encode(id, [{ t, bitmap }], get().smartCrop)
+      const img = await client.encode(id, [{ t, bitmap }], cropPlan())
       if (!img) return
       const image: SlideImage = { ...img, thumbUrl: objectUrl(img.thumb) }
       set((s) => ({ manual: [...s.manual.filter((m) => m.id !== id), { id, t, image }].sort((a, b) => a.t - b.t), order: null }))

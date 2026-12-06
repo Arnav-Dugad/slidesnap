@@ -8,7 +8,8 @@
 import { spawn } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { computeSignature, type Signature } from '../src/engine/signature'
+import { frameDiff } from '../src/engine/diff'
+import { SignatureStream, type Signature } from '../src/engine/signature'
 import { analyze } from '../src/engine/slides'
 import { PRESETS } from '../src/engine/stats'
 
@@ -30,13 +31,15 @@ function decode(file: string): Promise<Signature[]> {
   return new Promise((resolve, reject) => {
     const ff = spawn('ffmpeg', ['-loglevel', 'error', '-i', file, '-vf', `fps=${FPS},scale=${W}:${H}`, '-f', 'rawvideo', '-pix_fmt', 'rgba', '-'])
     const frameBytes = W * H * 4
-    const sigs: Signature[] = []
+    // Same signature pipeline as the app's worker (incl. content-box measurement).
+    const stream = new SignatureStream()
+    const sigs: Signature[] = stream.sigs
     let buf = Buffer.alloc(0)
     ff.stdout.on('data', (chunk: Buffer) => {
       buf = Buffer.concat([buf, chunk])
       while (buf.length >= frameBytes) {
         const frame = buf.subarray(0, frameBytes)
-        sigs.push(computeSignature(frame, W, H, sigs.length / FPS))
+        stream.push(frame, W, H, sigs.length / FPS, (a, b) => frameDiff(a, b) < 0.04)
         buf = buf.subarray(frameBytes)
       }
     })
@@ -65,7 +68,7 @@ for (const v of manifest) {
     // "Hard cuts only" may legitimately merge near-identical template slides.
     const required = key === 'balanced' || (key !== 'hard' && !v.file.includes('template'))
     if (!ok && required) failures++
-    results.push(`${key.padEnd(10)} ${ok ? '✓' : required ? '✗' : '~'} ${a.runs.length}/${v.slides} runs, ${unique}/${v.unique} unique, T=${a.threshold.toFixed(3)}`)
+    results.push(`${key.padEnd(10)} ${ok ? '✓' : required ? '✗' : '~'} ${a.runs.length}/${v.slides} runs, ${unique}/${v.unique} unique, T=${a.threshold.toFixed(3)}${a.contentMode ? ', content mode' : ''}`)
   }
   rows.push(`${v.file}  (${sigs.length} samples)\n  ${results.join('\n  ')}`)
   console.log(rows[rows.length - 1])

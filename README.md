@@ -29,7 +29,8 @@ distinct slide as a full-resolution image. Download one, a ZIP, or a PDF.
    - The **timeline** plots how much each frame changed. Drag a cut marker to move it, focus it and press <kbd>Delete</kbd> to merge two slides, or pause anywhere and click **Add slide here** to capture a frame by hand.
    - Click a slide for the full-screen viewer, with zoom, pan, arrow keys and **Jump to** that moment in the video.
    - <kbd>Ctrl</kbd>/<kbd>⌘</kbd>-click or <kbd>Shift</kbd>-click to select several slides. Drag cards (or use the grip button with the keyboard) to reorder them.
-   - **Smart crop** removes black letterbox / pillarbox bars.
+   - **Smart crop** trims whatever surrounds the slide: black letterbox / pillarbox bars, and in screen recordings the app window around it (title bar, toolbars, taskbar). It switches itself on when a video is clearly a screen recording or letterboxed. You get a notice and a one-click "Keep full frame".
+   - Screen recordings often show the same slide twice in different framings, for example first in a window and then fullscreen. SlideSnap recognises these as duplicates and keeps the largest framing.
 4. **Export.**
    - Formats: PNG (lossless), JPEG or WebP, with quality and maximum-width settings.
    - Output: a ZIP, a PDF (one page per slide) or separate files.
@@ -88,10 +89,18 @@ The cut threshold adapts to each video: `median + k · MAD` of the scores, so no
 - crossfade blend frames (detected with a least-squares fit)
 - Ken Burns pan/zoom, which stays one slide: sustained motion only cuts when a change stands well above the motion's own level
 
+**Where is the slide on screen?** Once a picture holds still, the engine looks for its *content box*: the slide or photo rectangle inside whatever surrounds it.
+- It finds long, straight step edges and builds candidate rectangles from them.
+- A rectangle is accepted only if the surroundings look like chrome (one or two flat colours, or black bars), the inside has detail, and the shape has a standard picture ratio.
+- Nested windows are peeled one level at a time.
+- This is only used when the same box recurs across the video. In an ordinary slide deck, a picture slide may look boxed, but that is never consistent, so nothing changes there.
+
 **Pass 2: best frame per slide.**
-- For each run, it decodes the sharpest candidate frames at native resolution (seeking from the nearest keyframe) and keeps the sharpest.
-- Duplicates are matched with dHash + pHash perceptual hashes, then confirmed against the signatures, so similar-looking slides from the same template are *not* merged.
-- Each slide records its start/end, duration, resolution, sharpness and a confidence score.
+- Encoders keep sharpening a still picture for about a second after a cut. Pass 1 therefore keeps the *latest* full-resolution frame of every still stretch: GPU bitmaps up to a memory budget, then PNGs.
+- Most slides are captured without decoding anything again. This is about 5× faster than seeking, and the frame is at least as sharp.
+- Moving slides, and anything over the budget, are decoded again from the nearest keyframe and the sharpest candidate is kept.
+- The winner is cropped at full resolution: the content box found at 256 px is snapped to the real edges.
+- Duplicates are matched with dHash + pHash perceptual hashes, then confirmed against the signatures, so similar-looking slides from the same template are *not* merged. Separately, the same content in different framings is matched by aligning the content thumbnails, even when one framing shows a little less of the picture.
 
 Re-tuning sensitivity re-runs only Pass 1's segmentation on the cached signatures, which takes milliseconds. Images are captured only for new slides.
 
@@ -117,7 +126,7 @@ npm run preview    # serve the production build
 - **Real-video checks.** Needs [ffmpeg](https://ffmpeg.org/) on your PATH.
 
   ```bash
-  npm run videos   # renders 8 test videos into test-videos/ (with ground truth)
+  npm run videos   # renders 9 test videos into test-videos/ (with ground truth)
   npm run verify   # decodes each one and checks the detected slides at all 3 presets
   ```
 
@@ -130,8 +139,15 @@ npm run preview    # serve the production build
   - same-template slides
   - WebM/VP8
   - a long 720p file with the index at the end
+  - a screen recording of a photo viewer: photos in an app window, then fullscreen with on-screen controls; one photo in both framings
 
   The last report is in [docs/verification.txt](docs/verification.txt). You can also drop any of these files into the running app.
+
+- **Any video, from the command line** (needs ffmpeg). This prints every detected slide with its time range, content box and duplicates, and helps explain why a video splits or merges the way it does:
+
+  ```bash
+  npm run analyze -- path/to/video.mp4 [sensitivity 0..1]
+  ```
 
 ### Project layout
 

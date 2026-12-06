@@ -45,7 +45,7 @@ export function Toolbar({ visible, all }: { visible: Slide[]; all: Slide[] }) {
           options={(Object.keys(PRESETS) as PresetKey[]).map((k) => ({ value: k, label: PRESETS[k].label, hint: PRESETS[k].hint }))}
           className="w-full sm:w-auto [&_button]:px-2.5 sm:[&_button]:px-3"
         />
-        <label className="flex min-w-0 flex-1 items-center gap-3">
+        <label className="flex min-w-[200px] flex-1 items-center gap-3">
           <span className="shrink-0 text-xs text-muted">Sensitivity</span>
           <Slider
             label="Detection sensitivity"
@@ -69,6 +69,7 @@ export function Toolbar({ visible, all }: { visible: Slide[]; all: Slide[] }) {
             void setSmartCrop(v)
           }}
           label="Smart crop"
+          description="Trim bars and window chrome"
         />
       </div>
       <AnimatePresence>

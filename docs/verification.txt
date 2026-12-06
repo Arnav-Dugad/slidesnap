@@ -15,9 +15,9 @@
   balanced   ✓ 5/5 runs, 5/5 unique, T=0.100
   everything ✓ 5/5 runs, 5/5 unique, T=0.052
 05-letterbox.mp4  (76 samples)
-  hard       ✓ 5/5 runs, 5/5 unique, T=0.142
-  balanced   ✓ 5/5 runs, 5/5 unique, T=0.100
-  everything ✓ 5/5 runs, 5/5 unique, T=0.052
+  hard       ✓ 5/5 runs, 5/5 unique, T=0.142, content mode
+  balanced   ✓ 5/5 runs, 5/5 unique, T=0.100, content mode
+  everything ✓ 5/5 runs, 5/5 unique, T=0.052, content mode
 06-same-template.mp4  (91 samples)
   hard       ~ 4/6 runs, 4/6 unique, T=0.142
   balanced   ✓ 6/6 runs, 6/6 unique, T=0.100
@@ -30,5 +30,9 @@
   hard       ✓ 36/36 runs, 36/36 unique, T=0.142
   balanced   ✓ 36/36 runs, 36/36 unique, T=0.100
   everything ✓ 36/36 runs, 36/36 unique, T=0.052
+09-screen-recording.mp4  (76 samples)
+  hard       ✓ 11/11 runs, 9/9 unique, T=0.142, content mode
+  balanced   ✓ 11/11 runs, 9/9 unique, T=0.100, content mode
+  everything ✓ 11/11 runs, 9/9 unique, T=0.052, content mode
 
 All videos verified ✓

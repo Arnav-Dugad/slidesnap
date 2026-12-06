@@ -1,3 +1,5 @@
+import { detectContent, toBox, type Box } from './content'
+
 /**
  * Per-frame signature: a tiny, robust fingerprint computed from a downscaled frame.
  * Everything downstream (difference scores, segmentation, hashing) works on these,
@@ -33,7 +35,21 @@ export interface Signature {
   std: number
   /** Variance of the Laplacian on the working-resolution luma. */
   sharp: number
+  /**
+   * Where the slide/photo sits in the frame (see engine/content.ts): null when
+   * it fills the frame, undefined when not measured for this sample (it is
+   * measured once per stable stretch, not on every sample).
+   */
+  box?: Box | null
+  /** CONTENT_W×CONTENT_H luma of the content box, for matching across framings. */
+  cgray?: Uint8Array
+  /** Pixel aspect ratio (w/h) of the content box. */
+  caspect?: number
 }
+
+/** Size of the content thumbnail used to match one slide shown in different framings. */
+export const CONTENT_W = 48
+export const CONTENT_H = 36
 
 export function workSize(w: number, h: number): { w: number; h: number } {
   const ww = WORK_W
@@ -252,4 +268,58 @@ export function computeSignature(rgba: ArrayLike<number>, w: number, h: number, 
 /** Near-uniform frame: black/white holds, fade troughs, empty slides. */
 export function isBlank(s: Signature): boolean {
   return s.std < 6 || (s.std < 12 && s.edgeCount < 16)
+}
+
+/** Measure the content box of a frame and attach it (with a content thumbnail) to its signature. */
+export function attachContent(sig: Signature, rgba: ArrayLike<number>, w: number, h: number): void {
+  const r = detectContent(rgba, w, h)
+  sig.box = r ? toBox(r, w, h) : null
+  const x0 = r?.x ?? 0
+  const y0 = r?.y ?? 0
+  const cw = r?.w ?? w
+  const ch = r?.h ?? h
+  const out = new Uint8Array(CONTENT_W * CONTENT_H)
+  for (let oy = 0; oy < CONTENT_H; oy++) {
+    const ya = y0 + Math.floor((oy * ch) / CONTENT_H)
+    const yb = Math.max(ya + 1, y0 + Math.floor(((oy + 1) * ch) / CONTENT_H))
+    for (let ox = 0; ox < CONTENT_W; ox++) {
+      const xa = x0 + Math.floor((ox * cw) / CONTENT_W)
+      const xb = Math.max(xa + 1, x0 + Math.floor(((ox + 1) * cw) / CONTENT_W))
+      let sum = 0
+      let n = 0
+      for (let y = ya; y < yb; y++)
+        for (let x = xa; x < xb; x++) {
+          const p = (y * w + x) * 4
+          sum += luma(rgba[p], rgba[p + 1], rgba[p + 2])
+          n++
+        }
+      out[oy * CONTENT_W + ox] = n ? Math.round(sum / n) : 0
+    }
+  }
+  sig.cgray = out
+  sig.caspect = cw / ch
+}
+
+/**
+ * Builds the signature series frame by frame, measuring the content box once
+ * a picture holds still (and every ~5 s of a long hold). Shared by the worker
+ * and the offline verifier so both behave the same.
+ */
+export class SignatureStream {
+  readonly sigs: Signature[] = []
+  private stable = 0
+
+  push(rgba: ArrayLike<number>, w: number, h: number, t: number, similar: (a: Signature, b: Signature) => boolean): Signature {
+    const sig = computeSignature(rgba, w, h, t)
+    const prev = this.sigs[this.sigs.length - 1]
+    this.stable = prev && similar(prev, sig) ? this.stable + 1 : 0
+    if (this.stable === 1 || (this.stable > 0 && this.stable % 25 === 0)) attachContent(sig, rgba, w, h)
+    this.sigs.push(sig)
+    return sig
+  }
+
+  /** Consecutive similar samples so far. */
+  get stableCount(): number {
+    return this.stable
+  }
 }

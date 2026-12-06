@@ -28,11 +28,9 @@ export function ProcessingView() {
   const overall = loading ? 0 : progress?.phase === 'grab' ? 0.85 + 0.15 * grabFrac : 0.85 * scanFrac
   const label = loading ? 'Reading video…' : progress?.phase === 'grab' ? 'Capturing full-resolution slides' : 'Scanning frames'
 
-  // During pass 2, show the final images as they arrive.
-  const strip =
-    progress?.phase === 'grab'
-      ? runs.filter((r) => images[r.key]).map((r) => ({ id: r.key, t: r.start, url: images[r.key].thumbUrl }))
-      : live
+  // During pass 2, show the final images as they arrive (live previews until the first one).
+  const finals = progress?.phase === 'grab' ? runs.filter((r) => images[r.key]).map((r) => ({ id: r.key, t: r.start, url: images[r.key].thumbUrl })) : []
+  const strip = finals.length ? finals : live
 
   return (
     <motion.section
