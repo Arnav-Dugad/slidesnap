@@ -1,19 +1,23 @@
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
-import { useState } from 'react'
 import { Background } from './components/layout/Background'
 import { Header } from './components/layout/Header'
 import { Landing } from './components/landing/Landing'
+import { ProcessingView } from './components/processing/ProcessingView'
+import { ErrorView } from './components/processing/ErrorView'
+import { ResultsView } from './components/results/ResultsView'
 import { Toaster } from './components/ui/Toaster'
 import { Announcer } from './components/ui/Announcer'
-import { Button } from './components/ui/Button'
 import { useFileIntake } from './hooks/useFileIntake'
+import { useApp } from './store/app'
 import { toast } from './store/ui'
-import { formatBytes } from './lib/format'
+import './store/history'
 
 export function App() {
-  const [file, setFile] = useState<File | null>(null)
+  const stage = useApp((s) => s.stage)
+  const loadFile = useApp((s) => s.loadFile)
+  const reset = useApp((s) => s.reset)
   const { dragging, open } = useFileIntake(
-    (f) => setFile(f),
+    (f) => void loadFile(f),
     (name) => toast({ kind: 'error', title: 'That isn’t a video', body: `${name} doesn’t look like a video file. Try an MP4, MOV or WebM.` }),
   )
 
@@ -23,27 +27,17 @@ export function App() {
         Skip to content
       </a>
       <Background />
-      <Header onHome={() => setFile(null)} />
+      <Header onHome={reset} />
       <main id="main" className="relative z-10">
         <AnimatePresence mode="popLayout">
-          {!file ? (
-            <Landing key="landing" dragging={dragging} onPick={open} />
-          ) : (
-            <motion.section key="file" className="mx-auto max-w-3xl px-4 py-10">
-              <motion.div layoutId="stage" className="glass rounded-[28px] p-8">
-                <p className="font-mono text-xs text-subtle">Selected</p>
-                <p className="mt-1 text-lg font-medium">{file.name}</p>
-                <p className="text-sm text-muted">{formatBytes(file.size)}</p>
-                <Button className="mt-6" onClick={() => setFile(null)}>
-                  Choose another
-                </Button>
-              </motion.div>
-            </motion.section>
-          )}
+          {stage === 'landing' && <Landing key="landing" dragging={dragging} onPick={open} />}
+          {(stage === 'loading' || stage === 'processing') && <ProcessingView key="processing" />}
+          {stage === 'results' && <ResultsView key="results" />}
+          {stage === 'error' && <ErrorView key="error" onPick={open} />}
         </AnimatePresence>
       </main>
       <AnimatePresence>
-        {dragging && file && (
+        {dragging && stage !== 'landing' && (
           <motion.div
             className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-bg/70 backdrop-blur-sm"
             initial={{ opacity: 0 }}

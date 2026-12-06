@@ -44,3 +44,21 @@ export function formatEta(sec: number): string {
 export function stripExtension(name: string): string {
   return name.replace(/\.[^.]+$/, '')
 }
+
+export function codecName(codec: string | null | undefined): string {
+  if (!codec) return 'Unknown'
+  const c = codec.toLowerCase()
+  if (c.startsWith('avc')) return 'H.264'
+  if (c.startsWith('hvc') || c.startsWith('hev')) return 'HEVC'
+  if (c.startsWith('vp09') || c === 'vp9') return 'VP9'
+  if (c.startsWith('vp08') || c === 'vp8') return 'VP8'
+  if (c.startsWith('av01')) return 'AV1'
+  if (c.startsWith('mp4v')) return 'MPEG-4'
+  return codec
+}
+
+export function resolutionLabel(w: number, h: number): string {
+  const p = Math.min(w, h)
+  const tag = p >= 2160 ? '4K' : p >= 1440 ? '1440p' : p >= 1080 ? '1080p' : p >= 720 ? '720p' : `${p}p`
+  return `${w}×${h} · ${tag}`
+}
