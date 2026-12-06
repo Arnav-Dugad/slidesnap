@@ -1,0 +1,34 @@
+01-hard-cuts.mp4  (139 samples)
+  hard       ✓ 8/8 runs, 8/8 unique, T=0.142
+  balanced   ✓ 8/8 runs, 8/8 unique, T=0.100
+  everything ✓ 8/8 runs, 8/8 unique, T=0.052
+02-crossfades.mp4  (136 samples)
+  hard       ✓ 7/7 runs, 7/7 unique, T=0.142
+  balanced   ✓ 7/7 runs, 7/7 unique, T=0.100
+  everything ✓ 7/7 runs, 7/7 unique, T=0.052
+03-mixed.mp4  (208 samples)
+  hard       ✓ 10/10 runs, 9/9 unique, T=0.234
+  balanced   ✓ 10/10 runs, 9/9 unique, T=0.165
+  everything ✓ 10/10 runs, 9/9 unique, T=0.086
+04-ken-burns.mp4  (171 samples)
+  hard       ✓ 5/5 runs, 5/5 unique, T=0.142
+  balanced   ✓ 5/5 runs, 5/5 unique, T=0.100
+  everything ✓ 5/5 runs, 5/5 unique, T=0.052
+05-letterbox.mp4  (76 samples)
+  hard       ✓ 5/5 runs, 5/5 unique, T=0.142
+  balanced   ✓ 5/5 runs, 5/5 unique, T=0.100
+  everything ✓ 5/5 runs, 5/5 unique, T=0.052
+06-same-template.mp4  (91 samples)
+  hard       ~ 4/6 runs, 4/6 unique, T=0.142
+  balanced   ✓ 6/6 runs, 6/6 unique, T=0.100
+  everything ✓ 6/6 runs, 6/6 unique, T=0.052
+07-webm-vp8.webm  (88 samples)
+  hard       ✓ 5/5 runs, 5/5 unique, T=0.142
+  balanced   ✓ 5/5 runs, 5/5 unique, T=0.100
+  everything ✓ 5/5 runs, 5/5 unique, T=0.052
+08-long-720p.mp4  (1458 samples)
+  hard       ✓ 36/36 runs, 36/36 unique, T=0.142
+  balanced   ✓ 36/36 runs, 36/36 unique, T=0.100
+  everything ✓ 36/36 runs, 36/36 unique, T=0.052
+
+All videos verified ✓
