@@ -1,0 +1,257 @@
+import { motion } from 'framer-motion'
+import { Archive, Check, FileText, Files, Loader2, RotateCcw } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSlides } from '../../hooks/useSlides'
+import { useApp } from '../../store/app'
+import { toast, useUi } from '../../store/ui'
+import { useExportSettings } from '../../store/exportSettings'
+import { canEncodeWebp, EXT, type ImageFormat } from '../../export/encode'
+import { DEFAULT_TEMPLATE, TOKENS, expandTemplate } from '../../export/filename'
+import { downloadFiles, downloadPdf, downloadZip } from '../../export/actions'
+import { cn } from '../../lib/cn'
+import { Dialog } from '../ui/Dialog'
+import { Segmented } from '../ui/Segmented'
+import { Slider } from '../ui/Slider'
+import { Button } from '../ui/Button'
+
+type Scope = 'all' | 'selected'
+type Output = 'zip' | 'files' | 'pdf'
+
+const WIDTHS = [
+  { value: 0, label: 'Original' },
+  { value: 3840, label: '3840' },
+  { value: 1920, label: '1920' },
+  { value: 1280, label: '1280' },
+  { value: 960, label: '960' },
+]
+
+const OUTPUTS: Array<{ value: Output; label: string; hint: string; icon: typeof Archive }> = [
+  { value: 'zip', label: 'ZIP', hint: 'One archive with every image', icon: Archive },
+  { value: 'pdf', label: 'PDF', hint: 'One page per slide', icon: FileText },
+  { value: 'files', label: 'Files', hint: 'Separate downloads', icon: Files },
+]
+
+export function ExportDialog() {
+  const open = useUi((s) => s.exportOpen)
+  const setOpen = useUi((s) => s.setExportOpen)
+  const selection = useApp((s) => s.selection)
+  const meta = useApp((s) => s.meta)
+  const settings = useExportSettings()
+  const { visible } = useSlides()
+
+  const [scope, setScope] = useState<Scope>('all')
+  const [output, setOutput] = useState<Output>('zip')
+  const [progress, setProgress] = useState<number | null>(null)
+  const [webp, setWebp] = useState(true)
+
+  useEffect(() => {
+    void canEncodeWebp().then(setWebp)
+  }, [])
+  // Default to the selection when there is one.
+  useEffect(() => {
+    if (open) setScope(selection.length ? 'selected' : 'all')
+  }, [open, selection.length])
+
+  const slides = useMemo(() => {
+    const list = scope === 'selected' ? visible.filter((s) => selection.includes(s.id)) : visible
+    return list.filter((s) => s.image)
+  }, [scope, visible, selection])
+
+  const videoName = meta?.name ?? 'slides'
+  const preview = useMemo(() => {
+    const s = slides[0]
+    if (!s) return ''
+    const base = expandTemplate(settings.template, {
+      name: videoName,
+      index: s.number ?? 1,
+      total: slides.length,
+      start: s.start,
+      end: s.end,
+      t: s.t,
+      width: s.image?.width ?? 0,
+      height: s.image?.height ?? 0,
+    })
+    return `${base}.${output === 'pdf' ? 'jpg' : EXT[settings.format]}`
+  }, [slides, settings.template, settings.format, videoName, output])
+
+  const busy = progress !== null
+  const lossy = output === 'pdf' || settings.format !== 'png'
+
+  const run = async () => {
+    if (!slides.length || busy) return
+    setProgress(0)
+    try {
+      if (output === 'zip') await downloadZip(slides, videoName, settings, setProgress)
+      else if (output === 'files') await downloadFiles(slides, videoName, settings, setProgress)
+      else await downloadPdf(slides, videoName, settings, setProgress)
+      toast({
+        kind: 'success',
+        title: output === 'pdf' ? 'PDF ready' : `${slides.length} image${slides.length === 1 ? '' : 's'} exported`,
+        body: output === 'zip' ? 'Check your downloads folder.' : undefined,
+      })
+      setOpen(false)
+    } catch (e) {
+      toast({ kind: 'error', title: 'Export failed', body: (e as Error).message || 'Something went wrong while encoding.' })
+    } finally {
+      setProgress(null)
+    }
+  }
+
+  const insertToken = (t: string) => settings.update({ template: settings.template + (settings.template.endsWith('_') || !settings.template ? '' : '_') + t })
+
+  return (
+    <Dialog
+      open={open}
+      onClose={() => !busy && setOpen(false)}
+      title="Export slides"
+      description={`${slides.length} slide${slides.length === 1 ? '' : 's'} · processed on your device`}
+      className="sm:max-w-xl"
+      footer={
+        <>
+          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            onClick={run}
+            disabled={!slides.length || busy}
+            icon={busy ? <Loader2 className="animate-spin" /> : <Check />}
+            className="min-w-36"
+          >
+            {busy ? `Exporting ${Math.round((progress ?? 0) * 100)}%` : `Export ${output.toUpperCase()}`}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        {selection.length > 0 && (
+          <Field label="Slides">
+            <Segmented<Scope>
+              label="Which slides"
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: 'all', label: `All shown (${visible.length})` },
+                { value: 'selected', label: `Selected (${selection.length})` },
+              ]}
+            />
+          </Field>
+        )}
+
+        <Field label="Output">
+          <div role="radiogroup" aria-label="Output" className="grid grid-cols-3 gap-2">
+            {OUTPUTS.map((o) => {
+              const active = output === o.value
+              return (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() => setOutput(o.value)}
+                  className={cn(
+                    'flex flex-col items-start gap-1 rounded-2xl border p-3 text-left transition-colors',
+                    active ? 'border-accent bg-accent/10' : 'border-line hover:border-line-strong',
+                  )}
+                >
+                  <o.icon className={cn('size-4', active ? 'text-accent-ink' : 'text-subtle')} aria-hidden />
+                  <span className="text-sm font-medium">{o.label}</span>
+                  <span className="text-[11px] leading-tight text-subtle">{o.hint}</span>
+                </button>
+              )
+            })}
+          </div>
+        </Field>
+
+        {output !== 'pdf' && (
+          <Field label="Format">
+            <Segmented<ImageFormat>
+              label="Image format"
+              value={settings.format}
+              onChange={(format) => settings.update({ format })}
+              options={[
+                { value: 'png', label: 'PNG', hint: 'Lossless, largest' },
+                { value: 'jpeg', label: 'JPEG', hint: 'Small, universal' },
+                ...(webp ? [{ value: 'webp' as const, label: 'WebP', hint: 'Smallest' }] : []),
+              ]}
+            />
+          </Field>
+        )}
+
+        {lossy && (
+          <Field label="Quality" aside={`${Math.round(settings.quality * 100)}%`}>
+            <Slider
+              label="Quality"
+              min={0.5}
+              max={1}
+              step={0.01}
+              value={settings.quality}
+              valueText={`${Math.round(settings.quality * 100)} percent`}
+              onChange={(quality) => settings.update({ quality })}
+            />
+          </Field>
+        )}
+
+        <Field label="Max width" aside={settings.maxWidth ? `${settings.maxWidth}px` : 'Original size'}>
+          <Segmented<string>
+            label="Maximum width"
+            value={String(settings.maxWidth)}
+            onChange={(v) => settings.update({ maxWidth: Number(v) })}
+            options={WIDTHS.map((w) => ({ value: String(w.value), label: w.label }))}
+            className="w-full"
+          />
+        </Field>
+
+        {output !== 'pdf' && (
+          <Field label="File names">
+            <div className="flex gap-2">
+              <input
+                value={settings.template}
+                onChange={(e) => settings.update({ template: e.target.value })}
+                spellCheck={false}
+                aria-label="File name template"
+                className="h-10 min-w-0 flex-1 rounded-xl border border-line bg-bg-elev px-3 font-mono text-[13px] outline-none focus-visible:border-accent"
+              />
+              <Button variant="ghost" aria-label="Reset file name template" onClick={() => settings.update({ template: DEFAULT_TEMPLATE })} icon={<RotateCcw />} />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {TOKENS.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => insertToken(t)}
+                  className="rounded-md border border-line px-1.5 py-0.5 font-mono text-[11px] text-muted hover:border-line-strong hover:text-fg"
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            {preview && (
+              <p className="mt-2 truncate font-mono text-xs text-subtle" aria-live="polite">
+                → {preview}
+              </p>
+            )}
+          </Field>
+        )}
+
+        {busy && (
+          <div className="h-1.5 overflow-hidden rounded-full bg-line" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((progress ?? 0) * 100)}>
+            <motion.div className="h-full bg-accent" animate={{ width: `${(progress ?? 0) * 100}%` }} transition={{ ease: 'easeOut' }} />
+          </div>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
+function Field({ label, aside, children }: { label: string; aside?: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="text-[13px] font-medium text-muted">{label}</span>
+        {aside && <span className="font-mono text-xs text-subtle">{aside}</span>}
+      </div>
+      {children}
+    </div>
+  )
+}

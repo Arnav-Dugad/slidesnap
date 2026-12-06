@@ -18,6 +18,8 @@ export interface SessionSummary {
   updatedAt: number
   slideCount: number
   duration: number
+  /** File size, to recognise a re-run of the same video (absent on old records). */
+  size?: number
   thumb: Blob | null
 }
 
@@ -78,7 +80,7 @@ export async function saveCurrentSession(): Promise<void> {
       showDuplicates: s.showDuplicates,
     }
     await set(`session:${id}`, rec, store)
-    const firstRun = s.runs.find((r) => allImages[r.key])
+    const firstRun = allImages[s.runs[0]?.key] ? s.runs[0] : s.runs.find((r) => allImages[r.key])
     const summary: SessionSummary = {
       id,
       name: s.meta.name,
@@ -86,9 +88,15 @@ export async function saveCurrentSession(): Promise<void> {
       updatedAt: Date.now(),
       slideCount: s.runs.filter((r) => r.duplicateOf === null).length + s.manual.length - s.removed.length,
       duration: s.meta.duration,
+      size: s.meta.size,
       thumb: firstRun ? allImages[firstRun.key].thumb : null,
     }
-    const list = await listRaw()
+    let list = await listRaw()
+    // A re-run of the same video replaces its older session.
+    for (const old of list.filter((x) => x.id !== id && x.name === summary.name && x.size === summary.size && x.duration === summary.duration)) {
+      await deleteSession(old.id)
+    }
+    list = await listRaw()
     const existing = list.find((x) => x.id === id)
     if (existing) summary.createdAt = existing.createdAt
     const next = [summary, ...list.filter((x) => x.id !== id)].sort((a, b) => b.updatedAt - a.updatedAt)

@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Download, FilePlus2, History, Images, Layers, RefreshCw } from 'lucide-react'
-import { useMemo } from 'react'
-import { selectSlides, useApp } from '../../store/app'
+import { useApp } from '../../store/app'
+import { useSlides } from '../../hooks/useSlides'
 import { useUi } from '../../store/ui'
 import { codecName, formatTime } from '../../lib/format'
 import { Button } from '../ui/Button'
@@ -12,11 +12,6 @@ import { Toolbar } from './Toolbar'
 import { Celebration } from './Celebration'
 
 export function ResultsView({ onPick }: { onPick: () => void }) {
-  const runs = useApp((s) => s.runs)
-  const images = useApp((s) => s.images)
-  const manual = useApp((s) => s.manual)
-  const removed = useApp((s) => s.removed)
-  const order = useApp((s) => s.order)
   const showDuplicates = useApp((s) => s.showDuplicates)
   const pending = useApp((s) => s.pending)
   const meta = useApp((s) => s.meta)
@@ -24,10 +19,7 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
   const fromHistory = useApp((s) => s.fromHistory)
   const setExportOpen = useUi((s) => s.setExportOpen)
 
-  const { all, visible } = useMemo(
-    () => selectSlides({ runs, images, manual, removed, order, showDuplicates }),
-    [runs, images, manual, removed, order, showDuplicates],
-  )
+  const { all, visible } = useSlides()
   const unique = all.filter((s) => !s.duplicateOf).length
   const dups = all.length - unique
   const moving = all.filter((s) => s.motion).length

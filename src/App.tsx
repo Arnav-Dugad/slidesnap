@@ -8,6 +8,10 @@ import { ResultsView } from './components/results/ResultsView'
 import { Toaster } from './components/ui/Toaster'
 import { Announcer } from './components/ui/Announcer'
 import { useFileIntake } from './hooks/useFileIntake'
+import { useShortcuts } from './hooks/useShortcuts'
+import { ExportDialog } from './components/export/ExportDialog'
+import { HistoryDialog } from './components/history/HistoryDialog'
+import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { useApp } from './store/app'
 import { toast } from './store/ui'
 import './store/history'
@@ -20,6 +24,7 @@ export function App() {
     (f) => void loadFile(f),
     (name) => toast({ kind: 'error', title: 'That isn’t a video', body: `${name} doesn’t look like a video file. Try an MP4, MOV or WebM.` }),
   )
+  useShortcuts(open)
 
   return (
     <LayoutGroup>
@@ -48,6 +53,9 @@ export function App() {
           </motion.div>
         )}
       </AnimatePresence>
+      <ExportDialog />
+      <HistoryDialog />
+      <ShortcutsDialog />
       <Toaster />
       <Announcer />
     </LayoutGroup>
