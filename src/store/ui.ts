@@ -23,6 +23,13 @@ interface UiState {
   setShortcutsOpen: (v: boolean) => void
   historyOpen: boolean
   setHistoryOpen: (v: boolean) => void
+  /** Request the timeline to seek (nonce makes repeated jumps re-trigger). */
+  jump: { t: number; nonce: number } | null
+  jumpTo: (t: number) => void
+  lightbox: string | null
+  setLightbox: (id: string | null) => void
+  exportOpen: boolean
+  setExportOpen: (v: boolean) => void
   /** Polite screen-reader announcement. */
   announcement: string
   announce: (msg: string) => void
@@ -55,6 +62,12 @@ export const useUi = create<UiState>((set, get) => ({
   setShortcutsOpen: (v) => set({ shortcutsOpen: v }),
   historyOpen: false,
   setHistoryOpen: (v) => set({ historyOpen: v }),
+  jump: null,
+  jumpTo: (t) => set({ jump: { t, nonce: Date.now() } }),
+  lightbox: null,
+  setLightbox: (id) => set({ lightbox: id }),
+  exportOpen: false,
+  setExportOpen: (v) => set({ exportOpen: v }),
   announcement: '',
   announce: (msg) => set({ announcement: msg }),
 }))

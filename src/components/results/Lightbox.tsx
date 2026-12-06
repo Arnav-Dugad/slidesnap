@@ -1,0 +1,294 @@
+import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion'
+import { ChevronLeft, ChevronRight, Clipboard, Download, Locate, Minus, Plus, Trash2, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { copySlide, downloadSingle } from '../../export/actions'
+import { useApp, type Slide } from '../../store/app'
+import { useExportSettings } from '../../store/exportSettings'
+import { toast, useUi } from '../../store/ui'
+import { formatDuration, formatTime } from '../../lib/format'
+import { IconButton } from '../ui/IconButton'
+import { Button } from '../ui/Button'
+
+const MAX_ZOOM = 8
+
+export function Lightbox({ slides }: { slides: Slide[] }) {
+  const id = useUi((s) => s.lightbox)
+  const setLightbox = useUi((s) => s.setLightbox)
+  const index = slides.findIndex((s) => s.id === id)
+  const slide = index >= 0 ? slides[index] : null
+  return createPortal(
+    <AnimatePresence>{slide && <Viewer key="lb" slide={slide} index={index} slides={slides} onClose={() => setLightbox(null)} onGo={(i) => setLightbox(slides[i].id)} />}</AnimatePresence>,
+    document.body,
+  )
+}
+
+function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: number; slides: Slide[]; onClose: () => void; onGo: (i: number) => void }) {
+  const meta = useApp((s) => s.meta)
+  const removeSlides = useApp((s) => s.removeSlides)
+  const restoreSlides = useApp((s) => s.restoreSlides)
+  const jumpTo = useUi((s) => s.jumpTo)
+  const stage = useRef<HTMLDivElement>(null)
+  const closeBtn = useRef<HTMLButtonElement>(null)
+  const scale = useMotionValue(1)
+  const x = useMotionValue(0)
+  const y = useMotionValue(0)
+  const [zoom, setZoom] = useState(1)
+  const [fullLoaded, setFullLoaded] = useState(false)
+
+  const [fullUrl, setFullUrl] = useState<string | null>(null)
+  const blob = slide.image?.blob
+  useEffect(() => {
+    if (!blob) return setFullUrl(null)
+    const url = URL.createObjectURL(blob)
+    setFullUrl(url)
+    return () => URL.revokeObjectURL(url)
+  }, [blob])
+  useEffect(() => {
+    setFullLoaded(false)
+    reset(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slide.id])
+
+  const reset = (anim = true) => {
+    setZoom(1)
+    if (anim) {
+      animate(scale, 1, { type: 'spring', stiffness: 300, damping: 30 })
+      animate(x, 0, { type: 'spring', stiffness: 300, damping: 30 })
+      animate(y, 0, { type: 'spring', stiffness: 300, damping: 30 })
+    } else {
+      scale.set(1)
+      x.set(0)
+      y.set(0)
+    }
+  }
+
+  /** Zoom around a point given in stage coordinates (relative to centre). */
+  const zoomTo = (next: number, cx = 0, cy = 0) => {
+    const z = Math.max(1, Math.min(MAX_ZOOM, next))
+    const k = z / scale.get()
+    const nx = cx - (cx - x.get()) * k
+    const ny = cy - (cy - y.get()) * k
+    setZoom(z)
+    if (z === 1) return reset()
+    animate(scale, z, { type: 'spring', stiffness: 400, damping: 35 })
+    animate(x, nx, { type: 'spring', stiffness: 400, damping: 35 })
+    animate(y, ny, { type: 'spring', stiffness: 400, damping: 35 })
+  }
+
+  const prev = () => index > 0 && onGo(index - 1)
+  const next = () => index < slides.length - 1 && onGo(index + 1)
+
+  useEffect(() => {
+    closeBtn.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation()
+        onClose()
+      } else if (e.key === 'ArrowLeft') prev()
+      else if (e.key === 'ArrowRight') next()
+      else if (e.key === '+' || e.key === '=') zoomTo(scale.get() * 1.5)
+      else if (e.key === '-') zoomTo(scale.get() / 1.5)
+      else if (e.key === '0') reset()
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey, true)
+    document.body.style.overflow = 'hidden'
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      document.body.style.overflow = ''
+    }
+  })
+
+  // Wheel zoom + pointer pan + pinch.
+  const pointers = useRef(new Map<number, { x: number; y: number }>())
+  const pinch = useRef<{ dist: number; zoom: number } | null>(null)
+  const center = (cx: number, cy: number) => {
+    const r = stage.current!.getBoundingClientRect()
+    return [cx - r.left - r.width / 2, cy - r.top - r.height / 2] as const
+  }
+  useEffect(() => {
+    const el = stage.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      const [cx, cy] = center(e.clientX, e.clientY)
+      zoomTo(scale.get() * Math.exp(-e.deltaY * 0.0022), cx, cy)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  })
+
+  const info = slide.image
+  return (
+    <motion.div
+      className="fixed inset-0 z-[120] flex flex-col bg-black/85 backdrop-blur-xl"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Slide ${slide.number ?? ''} viewer`}
+    >
+      <header className="flex items-center gap-2 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white sm:px-5">
+        <span className="font-mono text-sm tabular">
+          {slide.number !== null ? `#${slide.number}` : 'Duplicate'} <span className="text-white/50">· {index + 1}/{slides.length}</span>
+        </span>
+        <div className="ml-auto flex items-center gap-1 [&_button]:text-white/80 [&_button:hover]:bg-white/10 [&_button:hover]:text-white">
+          <IconButton label="Zoom out" shortcut="−" onClick={() => zoomTo(zoom / 1.5)} size="sm">
+            <Minus />
+          </IconButton>
+          <span className="w-12 text-center font-mono text-xs tabular text-white/70">{Math.round(zoom * 100)}%</span>
+          <IconButton label="Zoom in" shortcut="+" onClick={() => zoomTo(zoom * 1.5)} size="sm">
+            <Plus />
+          </IconButton>
+          <IconButton ref={closeBtn} label="Close" shortcut="Esc" onClick={onClose}>
+            <X />
+          </IconButton>
+        </div>
+      </header>
+
+      <div
+        ref={stage}
+        className="relative min-h-0 flex-1 touch-none overflow-hidden"
+        onDoubleClick={(e) => {
+          const [cx, cy] = center(e.clientX, e.clientY)
+          zoomTo(zoom > 1 ? 1 : 2.5, cx, cy)
+        }}
+        onPointerDown={(e) => {
+          ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+          if (pointers.current.size === 2) {
+            const [a, b] = [...pointers.current.values()]
+            pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: scale.get() }
+          }
+        }}
+        onPointerMove={(e) => {
+          const prevP = pointers.current.get(e.pointerId)
+          if (!prevP) return
+          pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+          if (pinch.current && pointers.current.size === 2) {
+            const [a, b] = [...pointers.current.values()]
+            const z = Math.max(1, Math.min(MAX_ZOOM, (pinch.current.zoom * Math.hypot(a.x - b.x, a.y - b.y)) / pinch.current.dist))
+            scale.set(z)
+            setZoom(z)
+          } else if (scale.get() > 1) {
+            x.set(x.get() + e.clientX - prevP.x)
+            y.set(y.get() + e.clientY - prevP.y)
+          }
+        }}
+        onPointerUp={(e) => {
+          const start = pointers.current.get(e.pointerId)
+          pointers.current.delete(e.pointerId)
+          if (pointers.current.size < 2) pinch.current = null
+          if (scale.get() <= 1.01) reset()
+          void start
+        }}
+        onPointerCancel={(e) => pointers.current.delete(e.pointerId)}
+      >
+        <div className="absolute inset-0 flex items-center justify-center p-3 sm:p-10">
+          {info ? (
+            <motion.div style={{ scale, x, y }} className="relative flex max-h-full max-w-full cursor-grab items-center justify-center active:cursor-grabbing">
+              <motion.img
+                layoutId={`slide-img-${slide.id}`}
+                src={info.thumbUrl}
+                alt={`Slide ${slide.number ?? ''} at ${formatTime(slide.t)}`}
+                className="max-h-[calc(100dvh-180px)] max-w-full rounded-lg object-contain shadow-2xl"
+                style={{ aspectRatio: `${info.width} / ${info.height}`, width: info.width, height: 'auto' }}
+                draggable={false}
+              />
+              {fullUrl && (
+                <img
+                  src={fullUrl}
+                  alt=""
+                  aria-hidden
+                  draggable={false}
+                  onLoad={() => setFullLoaded(true)}
+                  className="absolute inset-0 size-full rounded-lg object-contain transition-opacity duration-300"
+                  style={{ opacity: fullLoaded ? 1 : 0 }}
+                />
+              )}
+            </motion.div>
+          ) : (
+            <div className="skeleton aspect-video w-2/3 rounded-lg" />
+          )}
+        </div>
+        {index > 0 && (
+          <button aria-label="Previous slide" onClick={prev} className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white backdrop-blur hover:bg-white/20 sm:left-5">
+            <ChevronLeft className="size-5" />
+          </button>
+        )}
+        {index < slides.length - 1 && (
+          <button aria-label="Next slide" onClick={next} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white backdrop-blur hover:bg-white/20 sm:right-5">
+            <ChevronRight className="size-5" />
+          </button>
+        )}
+      </div>
+
+      <motion.footer
+        initial={{ y: 20, opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        transition={{ delay: 0.1 }}
+        className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-white/10 px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-white sm:px-6"
+      >
+        <dl className="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[12px] tabular text-white/70">
+          <div>
+            <dt className="sr-only">On screen</dt>
+            <dd>
+              {formatTime(slide.start, true)} → {formatTime(slide.end, true)} ({formatDuration(slide.duration)})
+            </dd>
+          </div>
+          {info && (
+            <>
+              <div>
+                <dt className="sr-only">Resolution</dt>
+                <dd>
+                  {info.width}×{info.height}
+                </dd>
+              </div>
+              <div>
+                <dt className="inline">sharpness </dt>
+                <dd className="inline">{Math.round(info.sharpness)}</dd>
+              </div>
+            </>
+          )}
+          <div>
+            <dt className="inline">confidence </dt>
+            <dd className="inline">{Math.round(slide.confidence * 100)}%</dd>
+          </div>
+        </dl>
+        <div className="ml-auto flex flex-wrap gap-2 [&_button]:border-white/15 [&_button]:bg-white/10 [&_button]:text-white">
+          <Button
+            size="sm"
+            icon={<Locate />}
+            onClick={() => {
+              onClose()
+              jumpTo(slide.start + Math.min(0.05, slide.duration / 2))
+            }}
+          >
+            Jump to {formatTime(slide.start)}
+          </Button>
+          <Button size="sm" icon={<Clipboard />} onClick={() => void copySlide(slide)}>
+            Copy
+          </Button>
+          <Button size="sm" icon={<Download />} onClick={() => void downloadSingle(slide, meta?.name ?? 'video', useExportSettings.getState())}>
+            Download
+          </Button>
+          <Button
+            size="sm"
+            icon={<Trash2 />}
+            onClick={() => {
+              removeSlides([slide.id])
+              toast({ kind: 'info', title: 'Slide removed', action: { label: 'Undo', run: () => restoreSlides([slide.id]) } }, 6000)
+              if (slides.length <= 1) onClose()
+              else onGo(index < slides.length - 1 ? index + 1 : index - 1)
+            }}
+          >
+            Remove
+          </Button>
+        </div>
+      </motion.footer>
+    </motion.div>
+  )
+}

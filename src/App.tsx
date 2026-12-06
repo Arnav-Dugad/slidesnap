@@ -32,7 +32,7 @@ export function App() {
         <AnimatePresence mode="popLayout">
           {stage === 'landing' && <Landing key="landing" dragging={dragging} onPick={open} />}
           {(stage === 'loading' || stage === 'processing') && <ProcessingView key="processing" />}
-          {stage === 'results' && <ResultsView key="results" />}
+          {stage === 'results' && <ResultsView key="results" onPick={open} />}
           {stage === 'error' && <ErrorView key="error" onPick={open} />}
         </AnimatePresence>
       </main>

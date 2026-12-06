@@ -504,3 +504,6 @@ export function selectSlides(s: Pick<AppState, 'runs' | 'images' | 'manual' | 'r
 export function getFallback() {
   return fallback
 }
+
+// Dev-only handle for debugging in the browser console.
+if (import.meta.env.DEV) (globalThis as unknown as { __slidesnap?: typeof useApp }).__slidesnap = useApp
