@@ -256,6 +256,64 @@ function peel(P: Planes, r: Rect, colours: Tone[], need = 0.9, maxShare = 0.3): 
   return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
 }
 
+/**
+ * Trim strips of window chrome still on the edges of a refined box: a viewer's
+ * toolbar right above the picture, the gap above a taskbar. At 256 px such a
+ * strip is only 3-4 px tall, so whether detection includes it depends on how
+ * the frame was scaled; at full resolution it is unambiguous.
+ *
+ * Chrome colours are taken from just outside the box (black excluded: dark
+ * pictures are left to the black-bar peel and its stricter test). A side is
+ * trimmed only when its chrome-coloured lines end in a clear picture line
+ * within 8% of the box; otherwise it is left alone.
+ */
+function peelChrome(P: Planes, r: Rect): Rect {
+  const { w, h } = P
+  const band = Math.max(2, Math.round(Math.min(w, h) * 0.01))
+  const chrome: Tone[] = []
+  const sample = (x0: number, y0: number, x1: number, y1: number) => {
+    if (x1 - x0 < 1 || y1 - y0 < 1) return
+    const t = tones(P, x0, y0, x1, y1)
+    if (t.share < 0.6) return
+    for (const c of t.top) if (lumaOf(c) >= BLACK && !chrome.some((k) => near(k, c, 10))) chrome.push(c)
+  }
+  sample(Math.max(0, r.x - band), r.y, r.x, r.y + r.h)
+  sample(r.x + r.w, r.y, Math.min(w, r.x + r.w + band), r.y + r.h)
+  sample(r.x, Math.max(0, r.y - band), r.x + r.w, r.y)
+  sample(r.x, r.y + r.h, r.x + r.w, Math.min(h, r.y + r.h + band))
+  if (!chrome.length) return r
+
+  const share = (x0: number, y0: number, x1: number, y1: number) => {
+    let ok = 0
+    let n = 0
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++, n++) {
+        const i = y * w + x
+        const px = { r: P.r[i], g: P.g[i], b: P.b[i] }
+        if (chrome.some((c) => near(px, c, 16))) ok++
+      }
+    return n ? ok / n : 0
+  }
+  /** Chrome lines from one side, ending in a clear picture line; 0 if none or unclear. */
+  const depth = (max: number, line: (k: number) => number) => {
+    let k = 0
+    while (k < max && line(k) >= 0.6) k++
+    if (k === 0 || k >= max) return 0
+    if (line(k) < 0.35) return k
+    return k + 1 < max && line(k + 1) < 0.35 ? k + 1 : 0 // one blended line at the boundary
+  }
+  let { x: x0, y: y0 } = r
+  let x1 = r.x + r.w
+  let y1 = r.y + r.h
+  const maxY = Math.floor(r.h * 0.08)
+  const maxX = Math.floor(r.w * 0.08)
+  y0 += depth(maxY, (k) => share(x0, y0 + k, x1, y0 + k + 1))
+  y1 -= depth(maxY, (k) => share(x0, y1 - k - 1, x1, y1 - k))
+  x0 += depth(maxX, (k) => share(x0 + k, y0, x0 + k + 1, y1))
+  x1 -= depth(maxX, (k) => share(x1 - k - 1, y0, x1 - k, y1))
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 }
+}
+
 /** Find the content rectangle strictly inside `outer` (pixel coords, end-exclusive). */
 function innerContent(P: Planes, M: Built, outer: Rect, debug?: (msg: string) => void): { rect: Rect; ring: Tone[] } | null {
   const { w } = P
@@ -580,6 +638,7 @@ export function locateContent(rgba: ArrayLike<number>, w: number, h: number, opt
   const radius = Math.ceil((3 * w) / 256) + 2
   let r = refineBox(P, pick, radius)
   r = peel(P, r, [], 0.85, 0.15)
+  r = peelChrome(P, r)
   const full = r.x <= w * 0.01 && r.y <= h * 0.01 && r.x + r.w >= w * 0.99 && r.y + r.h >= h * 0.99
   return full || r.w < w * MIN_SIDE || r.h < h * MIN_SIDE ? null : r
 }

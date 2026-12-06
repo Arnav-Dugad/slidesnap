@@ -31,7 +31,7 @@ export function MetadataCard({ meta, posterUrl, compact = false }: { meta: Video
         {meta && (
           <span className="absolute left-2.5 top-2.5 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2 py-0.5 text-[11px] text-white backdrop-blur">
             {meta.decoder === 'webcodecs' ? <Cpu className="size-3" /> : <MonitorPlay className="size-3" />}
-            {meta.decoder === 'webcodecs' ? 'WebCodecs · hardware decode' : 'Compatibility mode'}
+            {meta.decoder === 'webcodecs' ? (meta.hardwareDecode ? 'WebCodecs · hardware decode' : 'WebCodecs') : 'Compatibility mode'}
           </span>
         )}
       </div>

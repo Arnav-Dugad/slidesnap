@@ -15,6 +15,8 @@ export interface VideoMeta {
   bitrate: number | null
   container: string
   decoder: DecoderKind
+  /** WebCodecs is using the GPU decoder (only when no software decoder exists). */
+  hardwareDecode?: boolean
 }
 
 export interface GrabItem {
@@ -70,6 +72,7 @@ export type ToWorker =
   | { type: 'cancel' }
 
 export type FromWorker =
+  | { type: 'ready' }
   | { type: 'opened'; mode: DecoderKind; meta: Partial<VideoMeta>; poster?: Blob; reason?: string }
   | { type: 'error'; message: string; code: string }
   | { type: 'progress'; done: number; total: number; samples: number; decodeFps: number }

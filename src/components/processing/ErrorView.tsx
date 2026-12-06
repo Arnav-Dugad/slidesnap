@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion'
-import { Copy, FileWarning, RotateCcw } from 'lucide-react'
+import { Copy, FileWarning, RefreshCw, RotateCcw } from 'lucide-react'
+import { reloadApp } from '../../pwa'
 import { useApp } from '../../store/app'
 import { toast } from '../../store/ui'
 import { Button } from '../ui/Button'
@@ -43,9 +44,15 @@ export function ErrorView({ onPick }: { onPick: () => void }) {
           })}
         </ul>
         <div className="mt-7 flex flex-wrap gap-2">
-          <Button variant="primary" onClick={onPick}>
-            Choose another video
-          </Button>
+          {error.reload ? (
+            <Button variant="primary" icon={<RefreshCw />} onClick={reloadApp}>
+              Reload page
+            </Button>
+          ) : (
+            <Button variant="primary" onClick={onPick}>
+              Choose another video
+            </Button>
+          )}
           <Button variant="ghost" icon={<RotateCcw />} onClick={reset}>
             Start over
           </Button>

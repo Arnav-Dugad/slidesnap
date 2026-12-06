@@ -14,8 +14,11 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
-      injectRegister: 'auto',
+      // A new version waits until the app is idle (see src/pwa.ts). Taking over
+      // open tabs at once would delete the files an open tab still needs, such
+      // as its engine worker, and break it mid-session.
+      registerType: 'prompt',
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
         name: 'SlideSnap',

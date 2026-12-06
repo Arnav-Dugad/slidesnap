@@ -24,11 +24,20 @@ export class EngineClient {
   private onLive: ((t: LiveThumb) => void) | null = null
   private onImage = new Map<number, (img: GrabbedImage | null, key: string) => void>()
   private dead = false
+  /** The worker's script loaded and ran (it says so first thing). */
+  private started = false
 
   constructor() {
     this.worker = new Worker(new URL('./engine.worker.ts', import.meta.url), { type: 'module', name: 'slidesnap-engine' })
     this.worker.onmessage = (e: MessageEvent<FromWorker>) => this.handle(e.data)
-    this.worker.onerror = (e) => this.failAll(new EngineError(e.message || 'The processing worker crashed', 'worker'))
+    this.worker.onerror = (e) => {
+      e.preventDefault?.()
+      // Before 'ready' the script itself failed to load: typically a tab still
+      // running a previous version whose files have since been replaced.
+      // After it, the worker stopped unexpectedly (most often out of memory).
+      if (!this.started) this.failAll(new EngineError('The processing engine could not be loaded', 'load'))
+      else this.failAll(new EngineError(e.message || 'The processing engine stopped unexpectedly', 'worker'))
+    }
   }
 
   private send(msg: ToWorker, transfer: Transferable[] = []) {
@@ -55,6 +64,9 @@ export class EngineClient {
 
   private handle(m: FromWorker) {
     switch (m.type) {
+      case 'ready':
+        this.started = true
+        return
       case 'opened':
         return this.settle('open', m)
       case 'progress':

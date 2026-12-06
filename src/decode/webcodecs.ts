@@ -14,6 +14,21 @@ export async function isDecodable(config: VideoDecoderConfig): Promise<boolean> 
   }
 }
 
+/**
+ * The decoder setup to use: software decoding where the browser has it.
+ *
+ * Every sampled frame is read back as pixels. A hardware-decoded frame lives
+ * on the GPU, and each read-back waits on a GPU round trip: measured at about
+ * 90 ms per frame in Chrome on Windows, which made the scan five times slower
+ * than decoding itself. Software-decoded frames are already in memory. Codecs
+ * with no software decoder (HEVC on many PCs) still use the hardware.
+ */
+export async function decoderSetup(config: VideoDecoderConfig): Promise<{ config: VideoDecoderConfig; hardware: boolean }> {
+  const software: VideoDecoderConfig = { ...config, hardwareAcceleration: 'prefer-software' }
+  if (await isDecodable(software)) return { config: software, hardware: false }
+  return { config, hardware: true }
+}
+
 function tsUs(v: Mp4Video, cts: number): number {
   return Math.round(((cts - v.ctsOrigin) * 1e6) / v.timescale)
 }
@@ -72,10 +87,13 @@ export async function scanMp4(v: Mp4Video, file: File, intervalSec: number, hook
     output: (frame) => {
       outputs++
       try {
-        if (frame.timestamp >= nextT - 1000) {
+        if (frame.timestamp >= nextT - 1000 && !error) {
           hooks.onSample(frame, frame.timestamp / 1e6)
           while (nextT <= frame.timestamp + 1000) nextT += intervalUs
         }
+      } catch (e) {
+        // Thrown here it would escape the decoder; the feeding loop rethrows it.
+        error ??= e
       } finally {
         frame.close()
       }
@@ -169,8 +187,21 @@ export async function grabMp4(
       wants.delete(frame.timestamp)
       // Clone per extra target so each consumer owns (and closes) its frame.
       ts.forEach((t, idx) => {
-        const f = idx === ts.length - 1 ? frame : frame.clone()
-        pending.push(Promise.resolve(onFrame(t, f)).finally(() => f.close()))
+        let f: VideoFrame | null = null
+        try {
+          f = idx === ts.length - 1 ? frame : frame.clone()
+          const own = f
+          pending.push(
+            Promise.resolve(onFrame(t, own))
+              .catch((e) => void (error ??= e))
+              .finally(() => own.close()),
+          )
+        } catch (e) {
+          // A failed clone leaves the frame to the last target; a synchronous
+          // throw from onFrame leaves its frame unclosed.
+          error ??= e
+          f?.close()
+        }
       })
     },
     error: (e) => (error = e),

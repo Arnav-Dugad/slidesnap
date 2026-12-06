@@ -46,6 +46,8 @@ export interface AppError {
   title: string
   body: string
   hints: string[]
+  /** Offer "Reload page" as the main way out. */
+  reload?: boolean
 }
 
 export interface ManualSlide {
@@ -162,9 +164,28 @@ const initial = {
   fromHistory: false,
 }
 
-function friendlyError(reason: string, file: File): AppError {
+function friendlyError(err: unknown, file: File): AppError {
+  const reason = (err as Error)?.message ?? String(err)
+  const code = err instanceof EngineError ? err.code : ''
   const ext = file.name.split('.').pop()?.toLowerCase() ?? ''
   const cmd = `ffmpeg -i "${file.name}" -c:v libx264 -pix_fmt yuv420p -an slides.mp4`
+  if (code === 'load')
+    return {
+      title: 'SlideSnap needs a reload',
+      body: 'This tab couldn’t start its processing engine. Usually that means SlideSnap was updated while the tab was open. Reloading fixes it; nothing about your video is the problem.',
+      hints: ['If it happens again after reloading, check your connection: the first visit downloads the app.'],
+      reload: true,
+    }
+  if (code === 'worker' || code === 'internal')
+    return {
+      title: 'Processing stopped unexpectedly',
+      body: `The engine stopped while working on this video. (${reason})`,
+      hints: [
+        'Reload the page and try again.',
+        'A very long or very high-resolution video can run out of memory: close other tabs, or try a shorter clip.',
+      ],
+      reload: true,
+    }
   if (/no video track/i.test(reason))
     return { title: 'No video track found', body: 'This file doesn’t seem to contain any video, only audio or metadata.', hints: ['Check that you picked the right file.'] }
   if (/moov|truncated|corrupt|index|past the end/i.test(reason))
@@ -389,7 +410,7 @@ export const useApp = create<AppState>((set, get) => {
         if (cancelled || (e instanceof EngineError && e.code === 'cancelled')) return
         console.error(e)
         teardown()
-        set({ stage: 'error', error: friendlyError((e as Error).message ?? String(e), file) })
+        set({ stage: 'error', error: friendlyError(e, file) })
       }
     },
 

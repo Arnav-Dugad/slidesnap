@@ -54,7 +54,7 @@ SlideSnap is an installable PWA: use your browser's *Install app* option and it 
 
 | Browser | How it decodes |
 |---|---|
-| Chrome / Edge 94+, Safari 16.4+, Firefox 130+ | **WebCodecs** (hardware-accelerated) for MP4/MOV/M4V. This is the fast path. |
+| Chrome / Edge 94+, Safari 16.4+, Firefox 130+ | **WebCodecs** for MP4/MOV/M4V. This is the fast path. |
 | Anything else, WebM, or fragmented MP4 | Falls back to the browser's `<video>` element, seeking frame by frame. Slower, but it works for any format the browser can play. |
 
 If a file can't be decoded at all (for example an HEVC video on a machine without HEVC support), the error screen explains why and gives a one-line `ffmpeg` command to convert it.
@@ -68,7 +68,8 @@ Everything runs in a Web Worker so the page stays responsive.
 **Decoding.**
 - [mp4box.js](https://github.com/gpac/mp4box.js) reads only the MP4's index (the `moov` box), even when it sits at the end of a 1 GB file.
 - Compressed samples are streamed from disk in 16 MB windows into a WebCodecs `VideoDecoder`.
-- Frames are drawn onto an `OffscreenCanvas` at about 5 samples per second.
+- The decoder runs in software where the browser has one. Every sampled frame is read back as pixels, and reading a GPU-decoded frame waits on a GPU round trip (about 90 ms per frame in Chrome on Windows, five times the cost of decoding). Codecs without a software decoder, such as HEVC on many PCs, still use the GPU.
+- About 5 frames per second are sampled and scaled to 256 px with a plain area average.
 
 **Pass 1: find the slides.** For every sample the engine computes a small *signature*:
 - a 64×36 luma thumbnail

@@ -8,9 +8,10 @@ import { frameDiff } from '../engine/diff'
 import { computeSignature, isBlank, laplacianVariance, rgbaToLuma, SignatureStream, workSize, type Signature } from '../engine/signature'
 import { analyze, analyzeRuns } from '../engine/slides'
 import { Mp4Error, openMp4, type Mp4Video } from '../decode/mp4'
-import { grabMp4, isDecodable, scanMp4 } from '../decode/webcodecs'
+import { decoderSetup, grabMp4, isDecodable, scanMp4 } from '../decode/webcodecs'
 import type { CropPlan, FromWorker, GrabbedImage, GrabItem, ToWorker, VideoMeta } from './protocol'
 import { locateContent, type Box } from '../engine/content'
+import { areaDownscale } from '../engine/resize'
 
 declare const self: DedicatedWorkerGlobalScope
 
@@ -24,7 +25,7 @@ let paused = false
 let cancelled = false
 let resumeWaiters: Array<() => void> = []
 
-// Pass-1 working canvas (aspect-correct, 256 px wide).
+// Pass-1 working canvas (aspect-correct, 256 px wide), read back every sample.
 let work: OffscreenCanvas | null = null
 let workCtx: OffscreenCanvasRenderingContext2D | null = null
 
@@ -35,7 +36,7 @@ let lastLive: Signature | null = null
 // Pass 1 decodes every frame anyway, so for each still stretch it keeps the
 // stretch's *latest* full-resolution frame (encoders keep refining a still
 // picture for a second or so after a cut, so the last frame is the sharpest).
-// Pass 2 then needs no decoding for still slides. Kept as GPU bitmaps up to a
+// Pass 2 then needs no decoding for still slides. Kept as bitmaps up to a
 // budget, then as PNG blobs (which the browser can page out), then dropped
 // (those slides are decoded again, as before).
 const BITMAP_BUDGET = 192 * 1024 * 1024
@@ -71,7 +72,8 @@ function trackStill(frame: VideoFrame) {
   const w = frame.displayWidth
   const h = frame.displayHeight
   if (!holdCanvas || holdCanvas.width !== w || holdCanvas.height !== h) holdCanvas = new OffscreenCanvas(w, h)
-  holdCanvas.getContext('2d', { alpha: false })!.drawImage(frame, 0, 0, w, h)
+  // CPU-backed: these frames are read back in pass 2.
+  holdCanvas.getContext('2d', { alpha: false, willReadFrequently: true })!.drawImage(frame, 0, 0, w, h)
   still?.bitmap.close()
   still = { idx, bitmap: holdCanvas.transferToImageBitmap() }
 }
@@ -129,12 +131,30 @@ function pauseGate(): Promise<void> | null {
 
 const similar = (a: Signature, b: Signature) => frameDiff(a, b) < 0.04
 
-/** Draws a source into the working canvas and appends its signature. */
-function ingest(source: CanvasImageSource, t: number) {
+// Full-size copy of the current sample, read back to be scaled down in JS.
+let full: OffscreenCanvas | null = null
+let fullCtx: OffscreenCanvasRenderingContext2D | null = null
+
+/** Draws a source (sw×sh) into the working canvas and appends its signature. */
+function ingest(source: CanvasImageSource, sw: number, sh: number, t: number) {
   const ctx = workCtx!
   const { width: w, height: h } = work!
-  ctx.drawImage(source, 0, 0, w, h)
-  const img = ctx.getImageData(0, 0, w, h)
+  let img: ImageData
+  if (sw <= w * 1.5) {
+    ctx.drawImage(source, 0, 0, w, h)
+    img = ctx.getImageData(0, 0, w, h)
+  } else {
+    // Copying the frame at full size is cheap; the browser's smoothed
+    // downscale on the CPU is not (see areaDownscale).
+    if (!full || full.width !== sw || full.height !== sh) {
+      full = new OffscreenCanvas(sw, sh)
+      fullCtx = full.getContext('2d', { willReadFrequently: true, alpha: false })!
+    }
+    fullCtx!.drawImage(source, 0, 0, sw, sh)
+    img = new ImageData(w, h)
+    areaDownscale(fullCtx!.getImageData(0, 0, sw, sh).data, sw, sh, img.data, w, h)
+    ctx.putImageData(img, 0, 0) // for live previews
+  }
   const sig = stream.push(img.data, w, h, t, similar)
 
   // Provisional "slide found" previews while scanning.
@@ -206,8 +226,9 @@ function cropRect(data: ArrayLike<number>, w: number, h: number, plan: CropPlan,
  * reduced copy; the precise crop happens once, for the winner, in finish().
  */
 function evaluate(source: CanvasImageSource, w: number, h: number, t: number, plan: CropPlan, box?: Box | null): Evaluated {
+  // CPU-backed canvases throughout: everything here is read back (see decoderSetup).
   const full = new OffscreenCanvas(w, h)
-  full.getContext('2d', { alpha: false })!.drawImage(source, 0, 0, w, h)
+  full.getContext('2d', { alpha: false, willReadFrequently: true })!.drawImage(source, 0, 0, w, h)
   const sw = Math.min(w, EVAL_W)
   const sh = Math.max(1, Math.round((sw * h) / w))
   const small = new OffscreenCanvas(sw, sh)
@@ -355,6 +376,24 @@ async function grab(id: number, items: GrabItem[], crop: CropPlan) {
 }
 
 // ─── Message handling ───────────────────────────────────────────────────
+// Errors that escape a handler (for example inside a decoder callback) are
+// reported like any other, rather than surfacing as an anonymous crash.
+const report = (err: unknown) => {
+  const message = err instanceof Error ? err.message : String(err ?? 'Unknown error')
+  // Decoder failures (the codec or the stream) as opposed to bugs or exhausted memory.
+  const decoder = err instanceof DOMException && ['EncodingError', 'NotSupportedError', 'DataError', 'OperationError'].includes(err.name)
+  const code = err instanceof Mp4Error ? err.code : decoder || /decod/i.test(message) ? 'decode' : 'internal'
+  post({ type: 'error', message, code })
+}
+self.addEventListener('error', (e) => {
+  e.preventDefault()
+  report(e.error ?? e.message)
+})
+self.addEventListener('unhandledrejection', (e) => {
+  e.preventDefault()
+  report(e.reason)
+})
+
 self.onmessage = async (e: MessageEvent<ToWorker>) => {
   const msg = e.data
   try {
@@ -382,6 +421,9 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
             post({ type: 'opened', mode: 'video-element', meta, reason: `WebCodecs can’t decode ${v.codec} here` })
             return
           }
+          const setup = await decoderSetup(v.config)
+          v.config = setup.config
+          meta.hardwareDecode = setup.hardware
           mp4 = v
           let poster: Blob | undefined
           await grabMp4(v, file, [Math.min(1, v.duration * 0.1)], async (_t, frame) => {
@@ -405,7 +447,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         await scanMp4(mp4, file, 1 / fps, {
           onSample: (frame, t) => {
             if (work!.height !== workSize(frame.displayWidth, frame.displayHeight).h) ensureWork(frame.displayWidth, frame.displayHeight)
-            ingest(frame, t)
+            ingest(frame, frame.displayWidth, frame.displayHeight, t)
             trackStill(frame)
           },
           onProgress: (done, total) => {
@@ -427,7 +469,7 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
       }
       case 'feed': {
         ensureWork(msg.bitmap.width, msg.bitmap.height)
-        ingest(msg.bitmap, msg.t)
+        ingest(msg.bitmap, msg.bitmap.width, msg.bitmap.height, msg.t)
         msg.bitmap.close()
         break
       }
@@ -479,8 +521,8 @@ self.onmessage = async (e: MessageEvent<ToWorker>) => {
         break
     }
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err)
-    post({ type: 'error', message, code: err instanceof Mp4Error ? err.code : 'decode' })
+    report(err)
   }
 }
 
+post({ type: 'ready' })

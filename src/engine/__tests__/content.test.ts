@@ -121,6 +121,31 @@ describe('content box detection', () => {
     expect(isStandardAspect(300, 100)).toBe(false)
   })
 
+  it('trims a toolbar and a gap left on the box at full resolution', () => {
+    // Photo viewer window: a toolbar with icons right above the photo and a
+    // strip of window background below it, then the taskbar. The hint
+    // (as measured at 256 px) wrongly includes both strips.
+    const navy: RGB = [32, 35, 50]
+    const c = new Canvas(W * 4, H * 4, navy)
+    c.fill(0, 0, W * 4, 40, [0, 0, 0])
+    c.icons(400, 58, 8, 40, [200, 200, 215]) // toolbar icons, 3×3 each
+    c.fill(400, 56, 3, 9, [200, 200, 215])
+    c.draw(photo(13), 180, 80, 640, 480)
+    c.fill(0, 590, W * 4, 6, [205, 207, 220]) // taskbar
+    const hint: Box = { x: 180 / 1024, y: 50 / 576, w: 640 / 1024, h: 540 / 576 }
+    const r = locateContent(c.px, c.w, c.h, { box: hint, layout: null })
+    expect(near(r, { x: 180, y: 80, w: 640, h: 480 }, 3)).toBe(true)
+  })
+
+  it('does not trim a dark picture edge as chrome', () => {
+    // Viewer with black bars; the photo's top rows are dark (night sky).
+    const c = new Canvas(W * 4, H * 4)
+    const p = photo(14)
+    c.draw((u, v) => (v < 0.06 ? [24, 26, 30] : p(u, v)), 128, 0, 768, 576)
+    const box: Box = { x: 128 / 1024, y: 0, w: 768 / 1024, h: 1 }
+    expect(near(locateContent(c.px, c.w, c.h, { box, layout: null }), { x: 128, y: 0, w: 768, h: 576 }, 3)).toBe(true)
+  })
+
   it('refines the box at full resolution', () => {
     // Same viewer layout drawn at 4× size.
     const big = new Canvas(W * 4, H * 4)
