@@ -21,7 +21,10 @@ import { SlideCard } from './SlideCard'
 
 function Sortable(props: { slide: Slide; index: number; selected: boolean; selecting: boolean; onToggle: (id: string, e: React.MouseEvent | React.KeyboardEvent) => void }) {
   const { slide } = props
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id })
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: slide.id })
+  // Pointer/touch drag anywhere on the card; keyboard reordering only from the
+  // grip button, so the card itself isn't a button wrapping other buttons.
+  const { onKeyDown, ...pointer } = (listeners ?? {}) as Record<string, (e: unknown) => void>
   const meta = useApp((s) => s.meta)
   const removeSlides = useApp((s) => s.removeSlides)
   const restoreSlides = useApp((s) => s.restoreSlides)
@@ -35,9 +38,8 @@ function Sortable(props: { slide: Slide; index: number; selected: boolean; selec
       selecting={props.selecting}
       dragging={isDragging}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      {...attributes}
-      {...listeners}
-      tabIndex={-1}
+      {...pointer}
+      handleProps={{ ...attributes, onKeyDown, ref: setActivatorNodeRef }}
       onOpen={() => setLightbox(slide.id)}
       onToggle={(e) => props.onToggle(slide.id, e)}
       onDownload={() => void downloadSingle(slide, meta?.name ?? 'video', useExportSettings.getState())}
@@ -87,6 +89,12 @@ export function Gallery({ slides }: { slides: Slide[] }) {
     setOrder([...moved, ...hidden])
   }
 
+  const label = (id: string | number) => {
+    const s = slides.find((x) => x.id === String(id))
+    return s?.number ? `Slide ${s.number}` : 'Slide'
+  }
+  const pos = (id: string | number) => slides.findIndex((x) => x.id === String(id)) + 1
+
   if (!slides.length)
     return (
       <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-line-strong px-6 py-16 text-center">
@@ -97,14 +105,26 @@ export function Gallery({ slides }: { slides: Slide[] }) {
     )
 
   return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragEnd={onDragEnd}
+      accessibility={{
+        screenReaderInstructions: { draggable: 'To reorder, press Space, move with the arrow keys, then press Space again to drop or Escape to cancel.' },
+        announcements: {
+          onDragStart: ({ active }) => `Picked up ${label(active.id)}.`,
+          onDragOver: ({ active, over }) => (over ? `${label(active.id)} is now at position ${pos(over.id)}.` : `${label(active.id)} is no longer over a position.`),
+          onDragEnd: ({ active, over }) => (over ? `${label(active.id)} dropped at position ${pos(over.id)}.` : `${label(active.id)} dropped.`),
+          onDragCancel: ({ active }) => `Reordering cancelled. ${label(active.id)} returned to its place.`,
+        },
+      }}
+    >
       <SortableContext items={slides.map((s) => s.id)} strategy={rectSortingStrategy}>
         <motion.div
           layout
           role="list"
           aria-label="Extracted slides"
           className="grid gap-3 sm:gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))]"
-          aria-multiselectable
         >
           <AnimatePresence initial={false}>
             {slides.map((s, i) => (

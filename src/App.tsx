@@ -1,20 +1,25 @@
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
+import { lazy, Suspense, useState } from 'react'
 import { Background } from './components/layout/Background'
 import { Header } from './components/layout/Header'
 import { Landing } from './components/landing/Landing'
 import { ProcessingView } from './components/processing/ProcessingView'
 import { ErrorView } from './components/processing/ErrorView'
-import { ResultsView } from './components/results/ResultsView'
 import { Toaster } from './components/ui/Toaster'
 import { Announcer } from './components/ui/Announcer'
 import { useFileIntake } from './hooks/useFileIntake'
 import { useShortcuts } from './hooks/useShortcuts'
-import { ExportDialog } from './components/export/ExportDialog'
-import { HistoryDialog } from './components/history/HistoryDialog'
-import { ShortcutsDialog } from './components/ShortcutsDialog'
 import { useApp } from './store/app'
 import { toast } from './store/ui'
+import { useUi } from './store/ui'
 import './store/history'
+import { loadResults } from './lazy'
+
+// Heavier screens load on demand; ProcessingView prefetches the results chunk.
+const ResultsView = lazy(() => loadResults().then((m) => ({ default: m.ResultsView })))
+const ExportDialog = lazy(() => import('./components/export/ExportDialog').then((m) => ({ default: m.ExportDialog })))
+const HistoryDialog = lazy(() => import('./components/history/HistoryDialog').then((m) => ({ default: m.HistoryDialog })))
+const ShortcutsDialog = lazy(() => import('./components/ShortcutsDialog').then((m) => ({ default: m.ShortcutsDialog })))
 
 export function App() {
   const stage = useApp((s) => s.stage)
@@ -25,6 +30,9 @@ export function App() {
     (name) => toast({ kind: 'error', title: 'That isn’t a video', body: `${name} doesn’t look like a video file. Try an MP4, MOV or WebM.` }),
   )
   useShortcuts(open)
+  const exportOpen = useUi((s) => s.exportOpen)
+  const historyOpen = useUi((s) => s.historyOpen)
+  const shortcutsOpen = useUi((s) => s.shortcutsOpen)
 
   return (
     <LayoutGroup>
@@ -37,7 +45,11 @@ export function App() {
         <AnimatePresence mode="popLayout">
           {stage === 'landing' && <Landing key="landing" dragging={dragging} onPick={open} />}
           {(stage === 'loading' || stage === 'processing') && <ProcessingView key="processing" />}
-          {stage === 'results' && <ResultsView key="results" onPick={open} />}
+          {stage === 'results' && (
+            <Suspense key="results" fallback={null}>
+              <ResultsView onPick={open} />
+            </Suspense>
+          )}
           {stage === 'error' && <ErrorView key="error" onPick={open} />}
         </AnimatePresence>
       </main>
@@ -53,11 +65,21 @@ export function App() {
           </motion.div>
         )}
       </AnimatePresence>
-      <ExportDialog />
-      <HistoryDialog />
-      <ShortcutsDialog />
+      {/* Mounted on first open, then kept so their exit animations play. */}
+      <Suspense fallback={null}>
+        <Lazy when={exportOpen}>{() => <ExportDialog />}</Lazy>
+        <Lazy when={historyOpen}>{() => <HistoryDialog />}</Lazy>
+        <Lazy when={shortcutsOpen}>{() => <ShortcutsDialog />}</Lazy>
+      </Suspense>
       <Toaster />
       <Announcer />
     </LayoutGroup>
   )
+}
+
+/** Render children only once `when` has been true at least once. */
+function Lazy({ when, children }: { when: boolean; children: () => React.ReactNode }) {
+  const [seen, setSeen] = useState(when)
+  if (when && !seen) setSeen(true)
+  return seen || when ? <>{children()}</> : null
 }

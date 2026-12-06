@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Check, Clipboard, Copy, Download, Expand, Hand, Move3d, Trash2 } from 'lucide-react'
+import { Check, Clipboard, Copy, Download, Expand, GripVertical, Hand, Move3d, Trash2 } from 'lucide-react'
 import { forwardRef, memo, type CSSProperties, type HTMLAttributes } from 'react'
 import type { Slide } from '../../store/app'
 import { formatDuration, formatTime } from '../../lib/format'
@@ -18,11 +18,13 @@ interface Props extends Omit<HTMLAttributes<HTMLDivElement>, 'onSelect' | 'onCop
   onDownload: () => void
   onCopy: () => void
   onDelete: () => void
+  /** Props for the keyboard reorder handle (dnd-kit activator). */
+  handleProps?: HTMLAttributes<HTMLButtonElement> & { ref?: (el: HTMLElement | null) => void }
 }
 
 export const SlideCard = memo(
   forwardRef<HTMLDivElement, Props>(function SlideCard(
-    { slide, index, selected, selecting, dragging, style, onOpen, onToggle, onDownload, onCopy, onDelete, ...rest },
+    { slide, index, selected, selecting, dragging, style, onOpen, onToggle, onDownload, onCopy, onDelete, handleProps, ...rest },
     ref,
   ) {
     const img = slide.image
@@ -73,29 +75,28 @@ export const SlideCard = memo(
             )}
             <span className="absolute inset-0 bg-gradient-to-t from-black/45 via-transparent to-black/25 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" />
             <Expand className="absolute bottom-2.5 right-2.5 size-4 text-white opacity-0 transition-opacity group-hover:opacity-90" aria-hidden />
+            {/* Badges sit bottom-left: slide titles usually live top-left. */}
+            <span className="pointer-events-none absolute bottom-2 left-2 right-9 flex flex-wrap-reverse gap-1">
+              {slide.number !== null && (
+                <span className="rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[11px] font-medium text-white backdrop-blur">#{slide.number}</span>
+              )}
+              {slide.duplicateOf && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-warn/90 px-1.5 py-0.5 text-[11px] font-medium text-black">
+                  <Copy className="size-3" /> Duplicate of #{slide.duplicateOfNumber}
+                </span>
+              )}
+              {slide.motion && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] text-white backdrop-blur">
+                  <Move3d className="size-3" /> In motion
+                </span>
+              )}
+              {slide.manual && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-accent-fg">
+                  <Hand className="size-3" /> Manual
+                </span>
+              )}
+            </span>
           </button>
-
-          {/* Top-left badges */}
-          <div className="pointer-events-none absolute left-2 top-2 flex flex-wrap gap-1">
-            {slide.number !== null && (
-              <span className="rounded-md bg-black/65 px-1.5 py-0.5 font-mono text-[11px] font-medium text-white backdrop-blur">#{slide.number}</span>
-            )}
-            {slide.duplicateOf && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-warn/90 px-1.5 py-0.5 text-[11px] font-medium text-black">
-                <Copy className="size-3" /> Duplicate of #{slide.duplicateOfNumber}
-              </span>
-            )}
-            {slide.motion && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] text-white backdrop-blur">
-                <Move3d className="size-3" /> In motion
-              </span>
-            )}
-            {slide.manual && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-accent-fg">
-                <Hand className="size-3" /> Manual
-              </span>
-            )}
-          </div>
 
           {/* Selection checkbox */}
           <button
@@ -132,6 +133,18 @@ export const SlideCard = memo(
               </p>
             </div>
             <div className="flex shrink-0 gap-0.5 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+              {handleProps && (
+                <Tooltip label="Reorder: Space, then arrow keys" side="top">
+                  <button
+                    type="button"
+                    {...handleProps}
+                    aria-label={`Reorder slide ${slide.number ?? ''}`}
+                    className="cursor-grab rounded-lg p-1.5 text-subtle hover:bg-line hover:text-fg active:cursor-grabbing"
+                  >
+                    <GripVertical className="size-4" />
+                  </button>
+                </Tooltip>
+              )}
               {[
                 { label: 'Download', icon: Download, run: onDownload },
                 { label: 'Copy image', icon: Clipboard, run: onCopy },

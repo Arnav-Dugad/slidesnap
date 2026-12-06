@@ -23,9 +23,12 @@ export function Header({ onHome }: { onHome: () => void }) {
           <IconButton label="Recent sessions" shortcut="H" onClick={() => setHistory(true)}>
             <History />
           </IconButton>
-          <IconButton label="Keyboard shortcuts" shortcut="?" onClick={() => setShortcuts(true)} className="hidden sm:inline-flex">
-            <Keyboard />
-          </IconButton>
+          {/* Shortcuts are for keyboards: hidden on phones. */}
+          <span className="hidden sm:contents">
+            <IconButton label="Keyboard shortcuts" shortcut="?" onClick={() => setShortcuts(true)}>
+              <Keyboard />
+            </IconButton>
+          </span>
           <IconButton label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} shortcut="T" onClick={toggleTheme}>
             <AnimatePresence mode="wait" initial={false}>
               <motion.span

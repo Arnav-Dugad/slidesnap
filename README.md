@@ -1,0 +1,173 @@
+<div align="center">
+
+<img src="public/pwa-192.png" width="72" alt="" />
+
+# SlideSnap
+
+**Every slide from your video. None of the duplicates.**
+
+Drop in a slideshow video (a recorded talk, a webinar, an exported deck) and get back every
+distinct slide as a full-resolution image. Download one, a ZIP, or a PDF.
+
+**[Open SlideSnap →](https://arnav-dugad.github.io/slidesnap/)**
+
+🔒 Runs 100% in your browser. Your video never leaves your device.
+
+<img src="docs/screenshots/results.png" alt="SlideSnap results: nine unique slides, a timeline with detected cuts, and sensitivity controls" width="860" />
+
+</div>
+
+---
+
+## Using it
+
+1. **Open a video.** Drag it anywhere onto the page, click **browse files**, or paste a copied file with <kbd>Ctrl</kbd>/<kbd>⌘</kbd>+<kbd>V</kbd>. MP4, MOV, M4V and WebM work, including files of several GB.
+2. **Watch it work.** A progress ring, time left and a live strip of slides found so far. You can pause or cancel at any time.
+3. **Review the slides.**
+   - Pick a preset: **Hard cuts only**, **Balanced** or **Catch everything**. Or drag the sensitivity slider. The slides re-detect instantly without decoding the video again.
+   - Slides that appear more than once are flagged *Duplicate of #3* and hidden by default. Turn on **Show duplicates** to see them.
+   - The **timeline** plots how much each frame changed. Drag a cut marker to move it, focus it and press <kbd>Delete</kbd> to merge two slides, or pause anywhere and click **Add slide here** to capture a frame by hand.
+   - Click a slide for the full-screen viewer, with zoom, pan, arrow keys and **Jump to** that moment in the video.
+   - <kbd>Ctrl</kbd>/<kbd>⌘</kbd>-click or <kbd>Shift</kbd>-click to select several slides. Drag cards (or use the grip button with the keyboard) to reorder them.
+   - **Smart crop** removes black letterbox / pillarbox bars.
+4. **Export.**
+   - Formats: PNG (lossless), JPEG or WebP, with quality and maximum-width settings.
+   - Output: a ZIP, a PDF (one page per slide) or separate files.
+   - File names follow a template such as `{name}_{index}_{timestamp}`.
+   - You can also copy a single slide straight to the clipboard.
+5. **Come back later.** Finished sessions are kept in your browser under **Recent sessions** (<kbd>H</kbd>). The slides are stored; the video is not.
+
+Press <kbd>?</kbd> in the app for every keyboard shortcut.
+
+SlideSnap is an installable PWA: use your browser's *Install app* option and it works offline afterwards.
+
+<table>
+<tr>
+<td><img src="docs/screenshots/processing.png" alt="Processing view with progress ring and live slide strip" /></td>
+<td><img src="docs/screenshots/lightbox.png" alt="Full-screen slide viewer" /></td>
+<td><img src="docs/screenshots/export.png" alt="Export dialog" /></td>
+</tr>
+</table>
+
+### Browser support
+
+| Browser | How it decodes |
+|---|---|
+| Chrome / Edge 94+, Safari 16.4+, Firefox 130+ | **WebCodecs** (hardware-accelerated) for MP4/MOV/M4V. This is the fast path. |
+| Anything else, WebM, or fragmented MP4 | Falls back to the browser's `<video>` element, seeking frame by frame. Slower, but it works for any format the browser can play. |
+
+If a file can't be decoded at all (for example an HEVC video on a machine without HEVC support), the error screen explains why and gives a one-line `ffmpeg` command to convert it.
+
+---
+
+## How it works
+
+Everything runs in a Web Worker so the page stays responsive.
+
+**Decoding.**
+- [mp4box.js](https://github.com/gpac/mp4box.js) reads only the MP4's index (the `moov` box), even when it sits at the end of a 1 GB file.
+- Compressed samples are streamed from disk in 16 MB windows into a WebCodecs `VideoDecoder`.
+- Frames are drawn onto an `OffscreenCanvas` at about 5 samples per second.
+
+**Pass 1: find the slides.** For every sample the engine computes a small *signature*:
+- a 64×36 luma thumbnail
+- a colour histogram
+- a 128×72 edge map
+- sharpness (Laplacian variance)
+
+Consecutive signatures are compared with a combined score:
+- pixel difference
+- histogram distance
+- edge mismatch
+- a *local* term, so one new line of text on a busy slide still counts
+
+The cut threshold adapts to each video: `median + k · MAD` of the scores, so noise in one video doesn't set the bar for another. The sensitivity slider sets `k`. Segmentation then separates **stable runs** (slides) from **transitions**:
+- hard cuts and fast crossfades
+- slow fades, accepted only if the content really changed
+- fades to black, and blank frames (dropped)
+- crossfade blend frames (detected with a least-squares fit)
+- Ken Burns pan/zoom, which stays one slide: sustained motion only cuts when a change stands well above the motion's own level
+
+**Pass 2: best frame per slide.**
+- For each run, it decodes the sharpest candidate frames at native resolution (seeking from the nearest keyframe) and keeps the sharpest.
+- Duplicates are matched with dHash + pHash perceptual hashes, then confirmed against the signatures, so similar-looking slides from the same template are *not* merged.
+- Each slide records its start/end, duration, resolution, sharpness and a confidence score.
+
+Re-tuning sensitivity re-runs only Pass 1's segmentation on the cached signatures, which takes milliseconds. Images are captured only for new slides.
+
+A deeper write-up is in [docs/PLAN.md](docs/PLAN.md).
+
+---
+
+## Development
+
+Requirements: Node 20+ (CI uses Node 24).
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm test           # unit tests (Vitest)
+npm run build      # typecheck + production build into dist/
+npm run preview    # serve the production build
+```
+
+### Tests
+
+- **Unit tests** (`npm test`): the detection engine against synthetic frame sequences. Covers scoring, adaptive thresholds, perceptual hashing, letterbox detection, and segmentation of hard cuts, crossfades, fades to black, Ken Burns motion and duplicates.
+- **Real-video checks.** Needs [ffmpeg](https://ffmpeg.org/) on your PATH.
+
+  ```bash
+  npm run videos   # renders 8 test videos into test-videos/ (with ground truth)
+  npm run verify   # decodes each one and checks the detected slides at all 3 presets
+  ```
+
+  The videos cover:
+  - hard cuts
+  - crossfades
+  - mixed transitions with a repeated slide
+  - Ken Burns
+  - letterboxing
+  - same-template slides
+  - WebM/VP8
+  - a long 720p file with the index at the end
+
+  The last report is in [docs/verification.txt](docs/verification.txt). You can also drop any of these files into the running app.
+
+### Project layout
+
+```
+src/
+  engine/      signatures, diff scores, thresholds, segmentation, hashing, crop (pure TS, unit-tested)
+  decode/      mp4box demuxing, WebCodecs decoding, <video> fallback
+  worker/      the engine worker and its typed message protocol
+  store/       app state (zustand), session history (IndexedDB), export settings
+  export/      image encoding, ZIP (fflate), PDF writer, filename templates
+  components/  landing, processing, results (timeline, gallery, viewer), dialogs, UI kit
+scripts/       test-video generator, verifier, icon generator
+```
+
+Stack: Vite, React, TypeScript (strict), Tailwind CSS, Framer Motion, mp4box.js, WebCodecs, fflate, idb-keyval, dnd-kit, vite-plugin-pwa.
+
+---
+
+## Deploying
+
+It's a static site: deploy the `dist/` folder anywhere.
+
+**GitHub Pages** (already set up): [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) runs the tests, builds with `BASE_PATH=/<repo>/`, and publishes on every push to `main`. In a fork, enable it once under *Settings → Pages → Source: GitHub Actions*.
+
+**Cloudflare Pages / Netlify / Vercel:** build command `npm run build`, output directory `dist`. Serving from a domain root needs no `BASE_PATH`.
+
+**Any sub-path:** `BASE_PATH=/some/path/ npm run build`.
+
+---
+
+## Privacy
+
+- No server and no analytics.
+- Nothing is uploaded: the video is read straight from your disk by your browser.
+- History lives in your browser's IndexedDB. Clear it from **Recent sessions → Clear all**.
+
+## License
+
+[MIT](LICENSE)

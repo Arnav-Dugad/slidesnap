@@ -31,7 +31,9 @@ export function Tooltip({ label, shortcut, side = 'top', children, className }: 
       onBlur={hide}
       onPointerDown={hide}
     >
-      {cloneElement(children, { 'aria-describedby': open ? id : undefined })}
+      {cloneElement(children, {
+        'aria-describedby': [children.props['aria-describedby'] as string | undefined, open ? id : undefined].filter(Boolean).join(' ') || undefined,
+      })}
       <AnimatePresence>
         {open && (
           <motion.span

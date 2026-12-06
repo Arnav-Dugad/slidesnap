@@ -92,12 +92,12 @@ export function Toolbar({ visible, all }: { visible: Slide[]; all: Slide[] }) {
         )}
       </AnimatePresence>
       {selection.length === 0 && visible.length > 0 && (
-        <Button size="sm" variant="ghost" icon={<Square />} onClick={() => setSelection(visible.map((s) => s.id))} aria-keyshortcuts="Control+A" className="hidden lg:inline-flex">
+        <Button size="sm" variant="ghost" icon={<Square />} onClick={() => setSelection(visible.map((s) => s.id))} aria-keyshortcuts="Control+A">
           Select all
         </Button>
       )}
       {selection.length > 0 && selection.length < visible.length && (
-        <Button size="sm" variant="ghost" icon={<CheckSquare />} onClick={() => setSelection(visible.map((s) => s.id))} className="hidden lg:inline-flex">
+        <Button size="sm" variant="ghost" icon={<CheckSquare />} onClick={() => setSelection(visible.map((s) => s.id))}>
           All
         </Button>
       )}

@@ -1,6 +1,8 @@
 import { motion } from 'framer-motion'
 import { Lock, Pause, Play, X } from 'lucide-react'
+import { useEffect } from 'react'
 import { useApp } from '../../store/app'
+import { loadResults } from '../../lazy'
 import { formatEta } from '../../lib/format'
 import { Button } from '../ui/Button'
 import { ProgressRing } from '../ui/ProgressRing'
@@ -8,6 +10,8 @@ import { MetadataCard } from './MetadataCard'
 import { LiveStrip } from './LiveStrip'
 
 export function ProcessingView() {
+  // Fetch the results screen while the video is processing.
+  useEffect(() => void loadResults(), [])
   const stage = useApp((s) => s.stage)
   const meta = useApp((s) => s.meta)
   const posterUrl = useApp((s) => s.posterUrl)
