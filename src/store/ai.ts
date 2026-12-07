@@ -7,6 +7,10 @@
 import { create } from 'zustand'
 import { AiError, OLLAMA_DEFAULT_URL, PROVIDERS, type Provider } from '../ai/meta'
 import type { Insight } from '../ai/insight'
+import { harmonizeDates } from '../ai/dates'
+
+/** Insights with ambiguous date stamps read in the collection's own order. */
+const harmonized = (insights: Record<string, Insight>) => ({ ...insights, ...harmonizeDates(insights) })
 import type { Slide } from './app'
 import { useApp } from './app'
 import { toast } from './ui'
@@ -137,7 +141,7 @@ export const useAi = create<AiState>((set, get) => {
           set((s) => {
             const status = { ...s.status }
             delete status[slide.id]
-            return { insights: { ...s.insights, [slide.id]: insight }, status }
+            return { insights: harmonized({ ...s.insights, [slide.id]: insight }), status }
           })
         } catch (e) {
           const err = e instanceof AiError ? e : new AiError((e as Error).message, 'other')
@@ -166,7 +170,7 @@ export const useAi = create<AiState>((set, get) => {
       cancelled = true
     },
     edit: (id, patch) => set((s) => (s.insights[id] ? { insights: { ...s.insights, [id]: { ...s.insights[id], ...patch, edited: true } } } : {})),
-    load: (insights) => set({ insights, status: {}, errors: {}, progress: null, query: '' }),
+    load: (insights) => set({ insights: harmonized(insights), status: {}, errors: {}, progress: null, query: '' }),
     reset: () => {
       cancelled = true
       set({ insights: {}, status: {}, errors: {}, progress: null, query: '' })

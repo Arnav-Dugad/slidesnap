@@ -62,14 +62,18 @@ Open models that describe photos well and read date stamps, all free and runnabl
 
 | Model | Download | Notes |
 |---|---|---|
-| `qwen3-vl:8b` | 6.1 GB | Recommended. Most accurate for details and printed dates. |
-| `qwen3-vl:4b` | 3.3 GB | Lighter and faster; still reads stamps well. |
+| `qwen3-vl:8b-instruct` | 6.1 GB | Recommended. Detailed and accurate; about 7-10 s a photo on an RTX 4060. |
+| `qwen3-vl:4b-instruct` | 3.3 GB | Fastest: about 3 s a photo, fits entirely on an 8 GB card; plainer captions. |
 | `gemma3:4b` | 3.3 GB | Google's small model; good captions. |
+
+Ambiguous stamps such as "11 10 2010" are read in the order the camera's other stamps prove ("20 10 2010" can only be day-month-year).
+
+Use the `-instruct` builds: the plain `qwen3-vl:8b` tag is a "thinking" build that reasons at length before answering (it works, but took about 45 s a photo on an RTX 4060).
 
 One-time setup (Windows):
 
 1. Install [Ollama](https://ollama.com/download).
-2. In a terminal: `ollama pull qwen3-vl:8b`
+2. In a terminal: `ollama pull qwen3-vl:8b-instruct`
 3. Let the web app talk to Ollama: `setx OLLAMA_ORIGINS "https://arnav-dugad.github.io"`, then quit Ollama from the taskbar tray and start it again. (Not needed when running SlideSnap on `localhost`.)
 4. In SlideSnap, open **Describe with AI** and pick **On this PC**. If the browser asks to let the site connect to apps on your device, choose Allow.
 

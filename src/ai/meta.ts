@@ -8,9 +8,9 @@ export const PROVIDERS: Record<Provider, { name: string; company: string; keyUrl
     company: 'Ollama',
     keyUrl: 'https://ollama.com/download',
     keyHint: 'http://localhost:11434',
-    // Qwen3-VL 8B: strong at describing photos and at reading text (date
-    // stamps); ~6 GB, fits an 8 GB GPU. The instruct build answers directly
-    // (the plain tag is a "thinking" build: ~50 s a photo on an RTX 4060).
+    // Qwen3-VL 8B instruct: rich descriptions, reads date stamps; ~7 s a photo
+    // on an RTX 4060 (the plain tag is a "thinking" build: 15-46 s). The 4B
+    // instruct fits fully on an 8 GB card: ~3 s a photo, plainer captions.
     defaultModel: 'qwen3-vl:8b-instruct',
   },
   claude: {
@@ -49,8 +49,8 @@ export const OLLAMA_DEFAULT_URL = 'http://localhost:11434'
 
 /** Free models that suit this job, best first (all run on an 8 GB GPU). */
 export const LOCAL_MODELS = [
-  { id: 'qwen3-vl:8b-instruct', size: '6.1 GB', note: 'Recommended: accurate, reads date stamps, answers directly' },
-  { id: 'qwen3-vl:4b-instruct', size: '3.3 GB', note: 'Lighter and faster, still reads stamps well' },
+  { id: 'qwen3-vl:8b-instruct', size: '6.1 GB', note: 'Recommended: detailed and accurate, ~7 s a photo' },
+  { id: 'qwen3-vl:4b-instruct', size: '3.3 GB', note: 'Fastest: ~3 s a photo, plainer captions' },
   { id: 'gemma3:4b', size: '3.3 GB', note: 'Google’s small model, good captions' },
 ]
 

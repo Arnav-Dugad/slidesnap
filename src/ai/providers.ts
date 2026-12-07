@@ -209,7 +209,17 @@ function parse(text: string, model: string): Insight {
   }
   const r = InsightSchema.safeParse(json)
   if (!r.success) throw new AiError('The model’s answer was missing fields.', 'format')
-  return { ...r.data, tags: r.data.tags.map((t) => t.toLowerCase()).slice(0, 10), model, at: Date.now() }
+  return { ...r.data, title: shortTitle(r.data.title), tags: r.data.tags.map((t) => t.toLowerCase()).slice(0, 10), model, at: Date.now() }
+}
+
+/**
+ * Titles become file names: small models sometimes write a whole sentence.
+ * Keep the first clause, at most 8 words, without a trailing full stop.
+ */
+export function shortTitle(title: string): string {
+  const clause = title.trim().split(/[,;:.!?]\s|\s[-–—]\s/)[0]
+  const words = clause.split(/\s+/).filter(Boolean)
+  return (words.length > 8 ? words.slice(0, 8).join(' ') : clause).replace(/[.\s]+$/, '')
 }
 
 /** `key` is the API key, or for the local provider the Ollama address. */

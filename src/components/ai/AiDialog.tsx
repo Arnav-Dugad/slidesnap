@@ -174,14 +174,25 @@ export function AiDialog() {
             ) : (
               !needsSetup && <div className="skeleton h-10 rounded-xl" />
             )}
-            {list?.find((m) => m.id === ai.models.local)?.thinking && (
-              <div className="mt-2 rounded-xl border border-line bg-bg-elev p-3 text-xs leading-relaxed text-muted">
-                <p>
-                  <span className="font-medium text-fg">{ai.models.local}</span> is a “thinking” model: it works, but reasons at length before each answer, so it is slow (about 50 s a photo on an RTX 4060). The instruct build answers directly:
-                </p>
-                <Command cmd={`ollama pull ${instructFor(ai.models.local)}`} />
-              </div>
-            )}
+            {list?.find((m) => m.id === ai.models.local)?.thinking &&
+              (() => {
+                const better = LOCAL_MODELS.find((r) => list.some((m) => m.id === r.id && !m.thinking))
+                return (
+                  <div className="mt-2 rounded-xl border border-line bg-bg-elev p-3 text-xs leading-relaxed text-muted">
+                    <p>
+                      <span className="font-medium text-fg">{ai.models.local}</span> is a “thinking” model: accurate, but it reasons at length before each answer (15 to 45 s a photo on an RTX 4060).
+                      {better ? ` ${better.id} is installed and much faster (${better.note.split(': ').pop()}).` : ' The instruct build answers directly:'}
+                    </p>
+                    {better ? (
+                      <Button size="sm" variant="primary" className="mt-2" icon={<Sparkles />} onClick={() => ai.setModel('local', better.id)}>
+                        Use {better.id}
+                      </Button>
+                    ) : (
+                      <Command cmd={`ollama pull ${instructFor(ai.models.local)}`} />
+                    )}
+                  </div>
+                )
+              })()}
             {needsSetup && <LocalSetup problem={problem?.message ?? 'Ollama is running, but no model that can see images is installed yet.'} onRetry={() => setCheck((c) => c + 1)} loading={loading} />}
             <details className="mt-2 text-xs text-subtle">
               <summary className="cursor-pointer select-none hover:text-muted">Ollama address</summary>
