@@ -63,17 +63,36 @@ async function listClaude(apiKey: string): Promise<ModelOption[]> {
 }
 
 // ─── Gemini ────────────────────────────────────────────────────────────
+/** Set once the stable API has asked for v1beta (a feature it doesn't have yet). */
+let geminiVersion: string | undefined
+
 async function describeGemini(apiKey: string, model: string, input: PhotoInput): Promise<Insight> {
-  const ai = new GoogleGenAI({ apiKey })
+  try {
+    return await describeGeminiOnce(apiKey, model, input, geminiVersion)
+  } catch (e) {
+    if (geminiVersion || !(e instanceof AiError) || !/v1beta/.test(e.message)) throw e
+    geminiVersion = 'v1beta'
+    return describeGeminiOnce(apiKey, model, input, geminiVersion)
+  }
+}
+
+async function describeGeminiOnce(apiKey: string, model: string, input: PhotoInput, apiVersion?: string): Promise<Insight> {
+  const ai = new GoogleGenAI({ apiKey, ...(apiVersion ? { apiVersion } : {}) })
   try {
     const res = await ai.interactions.create({
       model,
       store: false,
       system_instruction: SYSTEM_PROMPT,
+      // The stable (v1) API takes the turn as a user_input step holding the content.
       input: [
-        { type: 'image', data: input.photo, mime_type: 'image/jpeg' },
-        { type: 'image', data: input.strip, mime_type: 'image/jpeg' },
-        { type: 'text', text: USER_PROMPT },
+        {
+          type: 'user_input',
+          content: [
+            { type: 'image', data: input.photo, mime_type: 'image/jpeg' },
+            { type: 'image', data: input.strip, mime_type: 'image/jpeg' },
+            { type: 'text', text: USER_PROMPT },
+          ],
+        },
       ],
       response_format: { type: 'text', mime_type: 'application/json', schema: INSIGHT_JSON_SCHEMA as unknown as Record<string, unknown> },
     })
