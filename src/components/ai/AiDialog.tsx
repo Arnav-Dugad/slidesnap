@@ -1,7 +1,7 @@
 import { motion } from 'framer-motion'
 import { Check, Cloud, Copy, Cpu, ExternalLink, KeyRound, Loader2, RefreshCw, ShieldCheck, Sparkles, Square } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { AiError, LOCAL_MODELS, OLLAMA_DEFAULT_URL, PROVIDERS, listModels, type ModelOption, type Provider } from '../../ai/providers'
+import { AiError, LOCAL_MODELS, OLLAMA_DEFAULT_URL, PROVIDERS, instructFor, listModels, type ModelOption, type Provider } from '../../ai/providers'
 import { useSlides } from '../../hooks/useSlides'
 import { cn } from '../../lib/cn'
 import { useAi } from '../../store/ai'
@@ -173,6 +173,14 @@ export function AiDialog() {
               </select>
             ) : (
               !needsSetup && <div className="skeleton h-10 rounded-xl" />
+            )}
+            {list?.find((m) => m.id === ai.models.local)?.thinking && (
+              <div className="mt-2 rounded-xl border border-line bg-bg-elev p-3 text-xs leading-relaxed text-muted">
+                <p>
+                  <span className="font-medium text-fg">{ai.models.local}</span> is a “thinking” model: it works, but reasons at length before each answer, so it is slow (about 50 s a photo on an RTX 4060). The instruct build answers directly:
+                </p>
+                <Command cmd={`ollama pull ${instructFor(ai.models.local)}`} />
+              </div>
             )}
             {needsSetup && <LocalSetup problem={problem?.message ?? 'Ollama is running, but no model that can see images is installed yet.'} onRetry={() => setCheck((c) => c + 1)} loading={loading} />}
             <details className="mt-2 text-xs text-subtle">

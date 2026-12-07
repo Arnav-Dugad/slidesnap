@@ -4,7 +4,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk'
 import { GoogleGenAI } from '@google/genai'
-import { INSIGHT_JSON_SCHEMA, InsightSchema, SYSTEM_PROMPT, USER_PROMPT, type Insight } from './insight'
+import { INSIGHT_JSON_SCHEMA, InsightSchema, SYSTEM_PROMPT, USER_PROMPT, USER_PROMPT_PHOTO_ONLY, systemPrompt, type Insight } from './insight'
 
 import { AiError, OLLAMA_DEFAULT_URL, type ModelOption, type PhotoInput, type Provider } from './meta'
 
@@ -135,23 +135,54 @@ async function ollama(url: string, path: string, body?: unknown): Promise<Respon
 }
 
 async function describeOllama(url: string, model: string, input: PhotoInput): Promise<Insight> {
+  try {
+    return await describeOllamaOnce(url, model, input, 0)
+  } catch (e) {
+    // A thinking model sometimes reasons past the room left, or the JSON comes
+    // out broken: one retry with a little randomness usually gets an answer.
+    if (!(e instanceof AiError) || !e.retryable) throw e
+    return describeOllamaOnce(url, model, input, 0.4)
+  }
+}
+
+async function describeOllamaOnce(url: string, model: string, input: PhotoInput, temperature: number): Promise<Insight> {
+  // The photo alone (each image costs ~1,100 tokens and Ollama's default 4K
+  // context must also hold the reasoning), thinking off where the model allows
+  // it, and kept loaded between photos.
   const res = await ollama(url, '/api/chat', {
     model,
     stream: false,
+    think: false,
+    keep_alive: '15m',
     format: INSIGHT_JSON_SCHEMA,
-    options: { temperature: 0 },
+    options: { temperature },
     messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: USER_PROMPT, images: [input.photo, input.strip] },
+      { role: 'system', content: systemPrompt(false) },
+      { role: 'user', content: USER_PROMPT_PHOTO_ONLY, images: [input.photo] },
     ],
   })
   if (!res.ok) {
     const msg = await res.json().then((j: { error?: string }) => j.error ?? '', () => '')
     if (res.status === 404 || /not found/i.test(msg)) throw new AiError(`Model ${model} isn’t installed. In a terminal: ollama pull ${model}`, 'auth')
+    if (/CUDA|terminated|out of memory|buffer/i.test(msg))
+      throw new AiError(`Ollama crashed running ${model}, most likely out of graphics memory. Close other apps that use the GPU, or try a smaller model (ollama pull qwen3-vl:4b-instruct).`, 'model')
     throw new AiError(`Ollama: ${msg || `error ${res.status}`}`, 'other')
   }
-  const j = (await res.json()) as { message?: { content?: string } }
-  return parse(j.message?.content ?? '', model)
+  const j = (await res.json()) as { message?: { content?: string; thinking?: string }; done_reason?: string }
+  if (!j.message?.content?.trim() && j.done_reason === 'length')
+    throw new AiError(`${model} ran out of room while thinking, before it answered. Use the faster non-thinking build: ollama pull ${instructFor(model)}`, 'model', true)
+  try {
+    return parse(j.message?.content ?? '', model)
+  } catch (e) {
+    if (e instanceof AiError) e.retryable = true
+    throw e
+  }
+}
+
+/** The non-thinking (instruct) build to suggest instead of `model`. */
+export function instructFor(model: string): string {
+  const size = /^qwen3-vl:(\d+b)/.exec(model)?.[1]
+  return `qwen3-vl:${size ?? '8b'}-instruct`
 }
 
 /** Installed models that can see images. */
@@ -163,7 +194,7 @@ async function listOllama(url: string): Promise<ModelOption[]> {
   for (const m of models) {
     const show = await ollama(url, '/api/show', { model: m.name })
     const caps = show.ok ? (((await show.json()) as { capabilities?: string[] }).capabilities ?? []) : []
-    if (caps.includes('vision')) out.push({ id: m.name, label: m.size ? `${m.name} · ${(m.size / 1e9).toFixed(1)} GB` : m.name })
+    if (caps.includes('vision')) out.push({ id: m.name, label: m.size ? `${m.name} · ${(m.size / 1e9).toFixed(1)} GB` : m.name, thinking: caps.includes('thinking') })
   }
   return out
 }

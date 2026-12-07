@@ -9,8 +9,9 @@ export const PROVIDERS: Record<Provider, { name: string; company: string; keyUrl
     keyUrl: 'https://ollama.com/download',
     keyHint: 'http://localhost:11434',
     // Qwen3-VL 8B: strong at describing photos and at reading text (date
-    // stamps); ~6 GB, fits an 8 GB GPU. qwen3-vl:4b is the lighter choice.
-    defaultModel: 'qwen3-vl:8b',
+    // stamps); ~6 GB, fits an 8 GB GPU. The instruct build answers directly
+    // (the plain tag is a "thinking" build: ~50 s a photo on an RTX 4060).
+    defaultModel: 'qwen3-vl:8b-instruct',
   },
   claude: {
     name: 'Claude',
@@ -31,6 +32,8 @@ export const PROVIDERS: Record<Provider, { name: string; company: string; keyUrl
 export interface ModelOption {
   id: string
   label: string
+  /** A reasoning ("thinking") model: slower, and needs room in the context. */
+  thinking?: boolean
 }
 
 export interface PhotoInput {
@@ -40,20 +43,24 @@ export interface PhotoInput {
   strip: string
 }
 
+
 /** Where Ollama listens unless the user changes it. */
 export const OLLAMA_DEFAULT_URL = 'http://localhost:11434'
 
 /** Free models that suit this job, best first (all run on an 8 GB GPU). */
 export const LOCAL_MODELS = [
-  { id: 'qwen3-vl:8b', size: '6.1 GB', note: 'Most accurate: details and date stamps' },
-  { id: 'qwen3-vl:4b', size: '3.3 GB', note: 'Lighter and faster, still reads stamps well' },
+  { id: 'qwen3-vl:8b-instruct', size: '6.1 GB', note: 'Recommended: accurate, reads date stamps, answers directly' },
+  { id: 'qwen3-vl:4b-instruct', size: '3.3 GB', note: 'Lighter and faster, still reads stamps well' },
   { id: 'gemma3:4b', size: '3.3 GB', note: 'Google’s small model, good captions' },
 ]
 
 export class AiError extends Error {
   constructor(
     message: string,
-    public kind: 'auth' | 'rate' | 'refusal' | 'format' | 'offline' | 'other',
+    /** auth, offline and model stop a whole run (every photo would fail the same way). */
+    public kind: 'auth' | 'rate' | 'refusal' | 'format' | 'offline' | 'model' | 'other',
+    /** Worth one more try (a thinking model ran long, broken JSON). */
+    public retryable = false,
   ) {
     super(message)
   }

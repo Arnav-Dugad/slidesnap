@@ -141,7 +141,7 @@ export const useAi = create<AiState>((set, get) => {
           })
         } catch (e) {
           const err = e instanceof AiError ? e : new AiError((e as Error).message, 'other')
-          if (err.kind === 'auth' || err.kind === 'offline') fatal = err
+          if (err.kind === 'auth' || err.kind === 'offline' || err.kind === 'model') fatal = err
           set((s) => ({ status: { ...s.status, [slide.id]: 'error' }, errors: { ...s.errors, [slide.id]: err.message } }))
         } finally {
           set((s) => ({ progress: s.progress && { ...s.progress, done: s.progress.done + 1 } }))
