@@ -84,7 +84,7 @@ export function Toolbar({ visible, all }: { visible: Slide[]; all: Slide[] }) {
             <Button size="sm" variant="ghost" icon={<Trash2 />} onClick={() => {
               const ids = [...selection]
               removeSlides(ids)
-              toast({ kind: 'info', title: `Removed ${ids.length} slides`, action: { label: 'Undo', run: () => restoreSlides(ids) } }, 6000)
+              toast({ kind: 'info', title: `Removed ${ids.length} pictures`, action: { label: 'Undo', run: () => restoreSlides(ids) } }, 6000)
             }}>
               Remove
             </Button>

@@ -32,14 +32,16 @@ distinct slide as a full-resolution image. Download one, a ZIP, or a PDF.
    - **Smart crop** trims whatever surrounds the slide: black letterbox / pillarbox bars, and in screen recordings the app window around it (title bar, toolbars, taskbar). It switches itself on when a video is clearly a screen recording or letterboxed. You get a notice and a one-click "Keep full frame".
    - Screen recordings often show the same slide twice in different framings, for example first in a window and then fullscreen. SlideSnap recognises these as duplicates and keeps the largest framing.
    - **Video clips** playing inside a slideshow (a photo viewer playing a home video between photos) become one card each, marked *Clip*. Open one to play it; it exports as its own video file.
-   - **Describe with AI** (optional): Claude or Gemini, with your own API key, writes a title, caption and tags for each photo and reads the date. Many cameras of the 2000s printed the date into the corner ("11 10 2010"); the AI copies that stamp and otherwise estimates the year. Correct any title or date in the viewer, search the descriptions, and sort by date.
+   - **Describe with AI** (optional, <kbd>A</kbd>): writes a title, caption and tags for each photo and reads the date. Many cameras of the 2000s printed the date into the corner ("11 10 2010"); the AI copies that stamp and otherwise estimates the year. Correct any title or date in the viewer, search the descriptions (<kbd>/</kbd>), and sort by date. Three ways to run it:
+     - **On this PC, free and private** (the default): a vision model in [Ollama](https://ollama.com). Photos never leave your computer. See [Free AI on your PC](#free-ai-on-your-pc).
+     - **Claude** or **Gemini** with your own API key: the most capable, billed to your account.
 4. **Export.**
    - Formats: PNG (lossless), JPEG or WebP, with quality and maximum-width settings.
    - Output: a ZIP, a PDF (one page per slide) or separate files.
    - File names follow a template such as `{name}_{index}_{timestamp}`.
    - You can also copy a single slide straight to the clipboard.
    - Video clips export as MP4 (H.264, with sound), cut at the exact first and last frame and cropped like the photos. Or choose *Still frame* to export one image instead.
-   - With AI descriptions, JPEGs carry the date taken, caption, title and tags in their EXIF data, so Google Photos, Apple Photos and Windows sort them by when they were taken. Camera date stamps and dates you set are written as the date taken; estimated years only if you switch that on. *Name by date & title* gives files like `2010-10-11_Baby on the sofa_03.jpg`, and the ZIP includes `photos.csv` and `photos.json`.
+   - With AI descriptions, JPEGs carry the date taken, caption, title and tags in their EXIF data, so Google Photos, Apple Photos and Windows sort them by when they were taken. Camera date stamps and dates you set are written as the date taken; estimated years only if you switch that on. Described photos are named by date and title automatically (`2010-10-11_Baby on the sofa_03.jpg`) unless you set your own file name template, and the ZIP includes `photos.csv` and `photos.json`.
 5. **Come back later.** Finished sessions are kept in your browser under **Recent sessions** (<kbd>H</kbd>). The slides are stored; the video is not.
 
 Press <kbd>?</kbd> in the app for every keyboard shortcut.
@@ -53,6 +55,23 @@ SlideSnap is an installable PWA: use your browser's *Install app* option and it 
 <td><img src="docs/screenshots/export.png" alt="Export dialog" /></td>
 </tr>
 </table>
+
+### Free AI on your PC
+
+Open models that describe photos well and read date stamps, all free and runnable on an 8 GB graphics card:
+
+| Model | Download | Notes |
+|---|---|---|
+| `qwen3-vl:8b` | 6.1 GB | Recommended. Most accurate for details and printed dates. |
+| `qwen3-vl:4b` | 3.3 GB | Lighter and faster; still reads stamps well. |
+| `gemma3:4b` | 3.3 GB | Google's small model; good captions. |
+
+One-time setup (Windows):
+
+1. Install [Ollama](https://ollama.com/download).
+2. In a terminal: `ollama pull qwen3-vl:8b`
+3. Let the web app talk to Ollama: `setx OLLAMA_ORIGINS "https://arnav-dugad.github.io"`, then quit Ollama from the taskbar tray and start it again. (Not needed when running SlideSnap on `localhost`.)
+4. In SlideSnap, open **Describe with AI** and pick **On this PC**. If the browser asks to let the site connect to apps on your device, choose Allow.
 
 ### Browser support
 

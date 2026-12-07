@@ -31,7 +31,7 @@ const WIDTHS = [
 
 const OUTPUTS: Array<{ value: Output; label: string; hint: string; icon: typeof Archive }> = [
   { value: 'zip', label: 'ZIP', hint: 'One archive with every image', icon: Archive },
-  { value: 'pdf', label: 'PDF', hint: 'One page per slide', icon: FileText },
+  { value: 'pdf', label: 'PDF', hint: 'One page per picture', icon: FileText },
   { value: 'files', label: 'Files', hint: 'Separate downloads', icon: Files },
 ]
 
@@ -119,8 +119,8 @@ export function ExportDialog() {
     <Dialog
       open={open}
       onClose={() => !busy && setOpen(false)}
-      title="Export slides"
-      description={`${slides.length} slide${slides.length === 1 ? '' : 's'} · processed on your device`}
+      title="Export"
+      description={`${slides.length} picture${slides.length === 1 ? '' : 's'} · processed on your device`}
       className="sm:max-w-xl"
       footer={
         <>
@@ -141,9 +141,9 @@ export function ExportDialog() {
     >
       <div className="flex flex-col gap-5">
         {selection.length > 0 && (
-          <Field label="Slides">
+          <Field label="Pictures">
             <Segmented<Scope>
-              label="Which slides"
+              label="Which pictures"
               value={scope}
               onChange={setScope}
               options={[

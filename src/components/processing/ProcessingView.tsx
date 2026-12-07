@@ -26,7 +26,7 @@ export function ProcessingView() {
   const scanFrac = progress?.phase === 'scan' ? progress.done / Math.max(1, progress.total) : 1
   const grabFrac = progress?.phase === 'grab' ? progress.done / Math.max(1, progress.total) : 0
   const overall = loading ? 0 : progress?.phase === 'grab' ? 0.85 + 0.15 * grabFrac : 0.85 * scanFrac
-  const label = loading ? 'Reading video…' : progress?.phase === 'grab' ? 'Capturing full-resolution slides' : 'Scanning frames'
+  const label = loading ? 'Reading video…' : progress?.phase === 'grab' ? 'Capturing full-resolution pictures' : 'Scanning frames'
 
   // During pass 2, show the final images as they arrive (live previews until the first one).
   const finals = progress?.phase === 'grab' ? runs.filter((r) => images[r.key]).map((r) => ({ id: r.key, t: r.start, url: images[r.key].thumbUrl })) : []
@@ -76,7 +76,7 @@ export function ProcessingView() {
         </div>
         <div className="border-t border-line bg-bg/30 px-5 py-4 sm:px-8">
           <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-sm font-medium">Slides found</h2>
+            <h2 className="text-sm font-medium">Pictures found</h2>
             <span className="font-mono text-xs text-subtle tabular">{strip.length}</span>
           </div>
           <LiveStrip items={strip} />

@@ -271,7 +271,7 @@ export const useApp = create<AppState>((set, get) => {
             done,
             total: items.length,
             rate,
-            rateLabel: `${rate.toFixed(1)} slides/s`,
+            rateLabel: `${rate.toFixed(1)} pictures/s`,
             startedAt: started,
             eta: (items.length - done) / Math.max(0.001, rate),
             samples: get().analysis?.times.length ?? 0,
@@ -377,7 +377,7 @@ export const useApp = create<AppState>((set, get) => {
     set({ stage: 'results', progress: null, finishedAt: Date.now(), sessionId: crypto.randomUUID() })
     const unique = analysis.runs.filter((r) => r.duplicateOf === null).length
     const dups = analysis.runs.length - unique
-    ui.announce(`Done. Found ${unique} unique slides${dups ? ` and ${dups} duplicates` : ''}.`)
+    ui.announce(`Done. Found ${unique} unique pictures${dups ? ` and ${dups} duplicates` : ''}.`)
     if (autoCrop)
       toast(
         {
@@ -503,7 +503,7 @@ export const useApp = create<AppState>((set, get) => {
       if (!img) return
       const image: SlideImage = { ...img, thumbUrl: objectUrl(img.thumb) }
       set((s) => ({ manual: [...s.manual.filter((m) => m.id !== id), { id, t, image }].sort((a, b) => a.t - b.t), order: null }))
-      toast({ kind: 'success', title: 'Slide added', body: `Captured the frame at ${t.toFixed(2)}s` })
+      toast({ kind: 'success', title: 'Frame captured', body: `Captured the frame at ${t.toFixed(2)}s` })
     },
 
     removeSlides: (ids) =>

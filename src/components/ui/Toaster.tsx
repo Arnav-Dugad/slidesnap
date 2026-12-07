@@ -12,11 +12,18 @@ const icons = {
 export function Toaster() {
   const toasts = useUi((s) => s.toasts)
   const dismiss = useUi((s) => s.dismissToast)
+  // On phones, dialogs are bottom sheets with their buttons at the bottom:
+  // while one is open, toasts show at the top so they don't cover them.
+  const dialogOpen = useUi((s) => s.exportOpen || s.aiOpen || s.historyOpen || s.shortcutsOpen)
+  // The viewer has its buttons along the bottom on every screen size.
+  const viewerOpen = useUi((s) => !!s.lightbox)
+  const placement = viewerOpen
+    ? 'top-14 sm:items-end'
+    : dialogOpen
+      ? 'top-0 pt-[max(1rem,env(safe-area-inset-top))] sm:bottom-0 sm:top-auto sm:items-end sm:pb-[max(1rem,env(safe-area-inset-bottom))]'
+      : 'bottom-0 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-end'
   return (
-    <div
-      aria-live="polite"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-[100] flex flex-col items-center gap-2 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:items-end"
-    >
+    <div aria-live="polite" className={cn('pointer-events-none fixed inset-x-0 z-[130] flex flex-col items-center gap-2 p-4', placement)}>
       <AnimatePresence initial={false}>
         {toasts.map((t) => (
           <motion.div

@@ -57,7 +57,7 @@ export function DropZone({ dragging, onPick }: Props) {
       type="button"
       layoutId="stage"
       onClick={onPick}
-      aria-label="Choose a slideshow video to extract slides from"
+      aria-label="Choose a video to extract photos and slides from"
       style={{ x, y }}
       animate={{ scale: dragging ? 1.035 : 1 }}
       whileHover={{ scale: dragging ? 1.035 : 1.01 }}
@@ -99,7 +99,7 @@ export function DropZone({ dragging, onPick }: Props) {
         </motion.span>
         <span>
           <span className="block text-xl font-semibold tracking-tight sm:text-2xl">
-            {dragging ? 'Release to extract' : 'Drop a slideshow video'}
+            {dragging ? 'Release to extract' : 'Drop a video'}
           </span>
           <span className="mt-1.5 block text-sm text-muted">
             or <span className="font-medium text-accent-ink underline decoration-accent/40 underline-offset-4">browse files</span>

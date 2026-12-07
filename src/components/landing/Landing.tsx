@@ -1,13 +1,13 @@
 import { motion } from 'framer-motion'
-import { Cpu, Layers, ScanSearch, ShieldCheck } from 'lucide-react'
+import { CalendarCheck, Film, Layers, ShieldCheck } from 'lucide-react'
 import { HeroDemo } from './HeroDemo'
 import { DropZone } from './DropZone'
 
 const FEATURES = [
-  { icon: ScanSearch, title: 'Smart detection', body: 'Handles hard cuts, crossfades, fades to black and Ken Burns motion.' },
-  { icon: Layers, title: 'No duplicates', body: 'Perceptual hashing spots a slide that appears again.' },
-  { icon: Cpu, title: 'Native resolution', body: 'Picks the sharpest frame of each slide and exports it at full quality.' },
-  { icon: ShieldCheck, title: 'Private by design', body: 'Decoding runs on your GPU via WebCodecs. Nothing is uploaded.' },
+  { icon: Film, title: 'Photos, slides and clips', body: 'Finds every cut, crossfade and Ken Burns pan, and keeps video clips as clips.' },
+  { icon: Layers, title: 'No duplicates', body: 'Spots a picture that appears again, even in a different window or framing.' },
+  { icon: CalendarCheck, title: 'Dated and described', body: 'Optional AI reads camera date stamps and names each photo. Free on your PC.' },
+  { icon: ShieldCheck, title: 'Private by design', body: 'Everything runs in your browser. Your video is never uploaded.' },
 ]
 
 const item = {
@@ -31,7 +31,7 @@ export function Landing({ dragging, onPick }: { dragging: boolean; onPick: () =>
             Works offline · no sign-up · no upload
           </motion.span>
           <motion.h1 variants={item} className="text-[clamp(2.4rem,6vw,4.4rem)] font-semibold leading-[0.98] tracking-[-0.045em]">
-            Every slide.
+            Every picture.
             <br />
             <span className="text-subtle">None of the</span>{' '}
             <span className="relative whitespace-nowrap">
@@ -51,7 +51,7 @@ export function Landing({ dragging, onPick }: { dragging: boolean; onPick: () =>
             </span>
           </motion.h1>
           <motion.p variants={item} className="max-w-md text-[17px] leading-relaxed text-muted">
-            Drop in a slideshow video and get back every distinct slide as a full-resolution image. Download one, a ZIP, or a PDF.
+            Drop in a slideshow or screen recording and get back every distinct photo or slide at full resolution, plus the video clips in it. Download one, a ZIP, or a PDF.
           </motion.p>
         </div>
         <motion.div variants={item}>

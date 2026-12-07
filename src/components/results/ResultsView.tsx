@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { ArrowDownWideNarrow, Download, FilePlus2, Film, History, Images, Layers, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { ArrowDownWideNarrow, CalendarCheck, Download, FilePlus2, Film, History, Images, Layers, RefreshCw, Search, Sparkles, X } from 'lucide-react'
 import { useMemo } from 'react'
 import { searchText, useAi } from '../../store/ai'
 import { useApp } from '../../store/app'
@@ -71,7 +71,7 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.15 }}
           >
-            <span className="tabular">{unique}</span> unique slide{unique === 1 ? '' : 's'}
+            <span className="tabular">{unique}</span> unique picture{unique === 1 ? '' : 's'}
           </motion.h1>
           <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted">
             <span className="truncate" title={meta?.name}>
@@ -89,6 +89,11 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
               </span>
             )}
             {moving > 0 && <span className="text-xs">{moving} in motion</span>}
+            {dated > 0 && (
+              <span className="inline-flex items-center gap-1 text-xs text-accent-ink">
+                <CalendarCheck className="size-3.5" /> {dated} dated
+              </span>
+            )}
             {fromHistory && (
               <span className="inline-flex items-center gap-1 text-xs text-accent-ink">
                 <History className="size-3.5" /> Saved session
@@ -101,20 +106,22 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
             )}
           </p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <Button variant="ghost" icon={<FilePlus2 />} onClick={onPick} className="flex-1 sm:flex-none">
-            New video
+        <div className="grid w-full grid-cols-3 gap-2 sm:flex sm:w-auto sm:shrink-0">
+          <Button variant="ghost" icon={<FilePlus2 />} onClick={onPick}>
+            <span className="sm:hidden">New</span>
+            <span className="hidden sm:inline">New video</span>
           </Button>
-          <Button
-            variant="ghost"
-            icon={aiBusy ? <RefreshCw className="animate-spin" /> : <Sparkles />}
-            onClick={() => setAiOpen(true)}
-            disabled={!shown.length}
-            className="flex-1 sm:flex-none"
-          >
-            {aiBusy ? 'Describing…' : described ? 'AI' : 'Describe with AI'}
+          <Button variant="ghost" icon={aiBusy ? <RefreshCw className="animate-spin" /> : <Sparkles />} onClick={() => setAiOpen(true)} disabled={!shown.length} aria-keyshortcuts="A">
+            {aiBusy ? (
+              'AI…'
+            ) : (
+              <>
+                <span className={described ? '' : 'sm:hidden'}>AI</span>
+                {!described && <span className="hidden sm:inline">Describe with AI</span>}
+              </>
+            )}
           </Button>
-          <Button variant="primary" icon={<Download />} onClick={() => setExportOpen(true)} disabled={!visible.length} aria-keyshortcuts="E" className="flex-1 sm:flex-none">
+          <Button variant="primary" icon={<Download />} onClick={() => setExportOpen(true)} disabled={!visible.length} aria-keyshortcuts="E">
             Export
           </Button>
         </div>

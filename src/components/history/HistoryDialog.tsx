@@ -58,7 +58,7 @@ export function HistoryDialog() {
       open={open}
       onClose={() => setOpen(false)}
       title="Recent sessions"
-      description="Saved in this browser only. Slides are kept; the video itself is not."
+      description="Saved in this browser only. Pictures are kept; the video itself is not."
       footer={
         sessions?.length ? (
           <Button variant="danger" size="sm" icon={<Trash2 />} onClick={onClear}>
@@ -77,7 +77,7 @@ export function HistoryDialog() {
         <div className="flex flex-col items-center gap-2 py-8 text-center">
           <Clock className="size-8 text-subtle" aria-hidden />
           <p className="text-sm font-medium">No sessions yet</p>
-          <p className="max-w-xs text-xs text-subtle">Finished extractions appear here so you can come back to the slides later.</p>
+          <p className="max-w-xs text-xs text-subtle">Finished extractions appear here so you can come back to the pictures later.</p>
         </div>
       ) : (
         <ul className="flex flex-col gap-2">
@@ -102,7 +102,7 @@ export function HistoryDialog() {
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{s.name}</span>
                     <span className="block text-xs text-subtle">
-                      {s.slideCount} slide{s.slideCount === 1 ? '' : 's'} · {formatTime(s.duration)} · {ago(s.updatedAt)}
+                      {s.slideCount} picture{s.slideCount === 1 ? '' : 's'} · {formatTime(s.duration)} · {ago(s.updatedAt)}
                     </span>
                   </span>
                 </button>

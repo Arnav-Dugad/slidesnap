@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion'
-import { ChevronLeft, ChevronRight, Clipboard, Download, Locate, Minus, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clipboard, Download, Locate, Minus, Pause, Play, Plus, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { insightDate } from '../../ai/insight'
 import { useAi } from '../../store/ai'
 import { useEffect, useRef, useState } from 'react'
@@ -74,6 +74,12 @@ function ClipPlayer({ slide, file }: { slide: Slide; file: File }) {
   const ref = useRef<HTMLVideoElement>(null)
   const [url, setUrl] = useState<string | null>(null)
   const [[vw, vh], setSize] = useState([0, 0])
+  const [pos, setPos] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [muted, setMuted] = useState(false)
+  const start = slide.start + 0.02
+  const end = slide.end - 0.06
+  const dur = Math.max(0.1, end - start)
   useEffect(() => {
     const u = URL.createObjectURL(file)
     setUrl(u)
@@ -82,20 +88,24 @@ function ClipPlayer({ slide, file }: { slide: Slide; file: File }) {
   useEffect(() => {
     const v = ref.current
     if (!v || !url) return
-    const start = slide.start + 0.02
-    const end = slide.end - 0.06
     let handle = 0
     let stop = false
     const check = (now?: number, meta?: VideoFrameCallbackMetadata) => {
       if (stop) return
       const t = meta?.mediaTime ?? v.currentTime
       if (t >= end || t < start - 0.5) v.currentTime = start
+      setPos(Math.min(dur, Math.max(0, t - start)))
       handle = 'requestVideoFrameCallback' in v ? v.requestVideoFrameCallback(check) : window.setTimeout(check, 50)
       void now
     }
     const begin = () => {
       v.currentTime = start
-      void v.play().catch(() => {})
+      // With sound if the browser allows it, else muted.
+      void v.play().catch(() => {
+        v.muted = true
+        setMuted(true)
+        void v.play().catch(() => {})
+      })
       check()
     }
     if (v.readyState >= 1) begin()
@@ -106,7 +116,20 @@ function ClipPlayer({ slide, file }: { slide: Slide; file: File }) {
       else clearTimeout(handle)
       v.removeEventListener('loadedmetadata', begin)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url, slide.start, slide.end])
+  const toggle = () => {
+    const v = ref.current
+    if (!v) return
+    if (v.paused) void v.play().catch(() => {})
+    else v.pause()
+  }
+  const seekTo = (frac: number) => {
+    const v = ref.current
+    if (!v) return
+    v.currentTime = start + Math.min(1, Math.max(0, frac)) * dur
+    setPos(v.currentTime - start)
+  }
   const info = slide.image
   const c = info?.crop
   const style: React.CSSProperties & { objectViewBox?: string } = {
@@ -116,16 +139,56 @@ function ClipPlayer({ slide, file }: { slide: Slide; file: File }) {
   }
   if (c && vw) style.objectViewBox = `inset(${c.y}px ${vw - c.x - c.w}px ${vh - c.y - c.h}px ${c.x}px)`
   return (
-    <video
-      ref={ref}
-      src={url ?? undefined}
-      controls
-      playsInline
-      onLoadedMetadata={(e) => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])}
-      className="max-h-[calc(100dvh-var(--chrome))] max-w-full rounded-lg bg-black object-contain shadow-2xl"
-      style={style}
-      aria-label={`Clip ${slide.number ?? ''}, ${formatDuration(slide.duration)}`}
-    />
+    <div data-clip-player className="group/clip relative max-w-full">
+      <video
+        ref={ref}
+        src={url ?? undefined}
+        playsInline
+        muted={muted}
+        onClick={toggle}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onLoadedMetadata={(e) => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])}
+        className="block max-h-[calc(100dvh-var(--chrome))] max-w-full cursor-pointer rounded-lg bg-black object-contain shadow-2xl"
+        style={style}
+        aria-label={`Clip ${slide.number ?? ''}, ${formatDuration(slide.duration)}`}
+      />
+      {/* Clip-relative controls (the native ones would show the whole source video). */}
+      <div className="absolute inset-x-0 bottom-0 flex items-center gap-3 rounded-b-lg bg-gradient-to-t from-black/75 via-black/30 to-transparent px-3 pb-2.5 pt-10 text-white opacity-100 transition-opacity sm:opacity-0 sm:group-hover/clip:opacity-100 sm:group-focus-within/clip:opacity-100">
+        <button type="button" onClick={toggle} aria-label={playing ? 'Pause clip' : 'Play clip'} className="rounded-md p-1 hover:bg-white/15">
+          {playing ? <Pause className="size-4" /> : <Play className="size-4" />}
+        </button>
+        <div
+          role="slider"
+          tabIndex={0}
+          aria-label="Position in clip"
+          aria-valuemin={0}
+          aria-valuemax={Math.round(dur * 10) / 10}
+          aria-valuenow={Math.round(pos * 10) / 10}
+          aria-valuetext={`${formatTime(pos, true)} of ${formatTime(dur, true)}`}
+          onPointerDown={(e) => {
+            const r = e.currentTarget.getBoundingClientRect()
+            seekTo((e.clientX - r.left) / r.width)
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+              e.preventDefault()
+              e.stopPropagation()
+              seekTo((pos + (e.key === 'ArrowLeft' ? -1 : 1)) / dur)
+            }
+          }}
+          className="relative h-1.5 flex-1 cursor-pointer rounded-full bg-white/25 outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+        >
+          <div className="h-full rounded-full bg-accent" style={{ width: `${(pos / dur) * 100}%` }} />
+        </div>
+        <span className="font-mono text-[11px] tabular text-white/85">
+          {formatTime(pos, true)} / {formatTime(dur, true)}
+        </span>
+        <button type="button" onClick={() => setMuted((m) => !m)} aria-label={muted ? 'Unmute' : 'Mute'} className="rounded-md p-1 hover:bg-white/15">
+          {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+        </button>
+      </div>
+    </div>
   )
 }
 
@@ -203,7 +266,7 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // Typing in the title/date fields must not navigate or zoom.
-      if ((e.target as HTMLElement)?.closest?.('input, textarea, select') && e.key !== 'Escape') return
+      if ((e.target as HTMLElement)?.closest?.('input, textarea, select, [role=slider]') && e.key !== 'Escape') return
       if (e.key === 'Escape') {
         e.stopPropagation()
         onClose()
@@ -282,8 +345,8 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
           zoomTo(zoom > 1 ? 1 : 2.5, cx, cy)
         }}
         onPointerDown={(e) => {
-          // Leave the video's own controls alone.
-          if ((e.target as HTMLElement).tagName === 'VIDEO') return
+          // Leave the clip player and its controls alone.
+          if ((e.target as HTMLElement).closest('[data-clip-player]')) return
           ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
           pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
           if (pointers.current.size === 2) {
@@ -344,12 +407,12 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
           )}
         </div>
         {index > 0 && (
-          <button aria-label="Previous slide" onClick={prev} className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white backdrop-blur hover:bg-white/20 sm:left-5">
+          <button aria-label="Previous" onClick={prev} className="absolute left-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white backdrop-blur hover:bg-white/20 sm:left-5">
             <ChevronLeft className="size-5" />
           </button>
         )}
         {index < slides.length - 1 && (
-          <button aria-label="Next slide" onClick={next} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white backdrop-blur hover:bg-white/20 sm:right-5">
+          <button aria-label="Next" onClick={next} className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full bg-white/10 p-2.5 text-white backdrop-blur hover:bg-white/20 sm:right-5">
             <ChevronRight className="size-5" />
           </button>
         )}
@@ -410,7 +473,7 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
             icon={<Trash2 />}
             onClick={() => {
               removeSlides([slide.id])
-              toast({ kind: 'info', title: 'Slide removed', action: { label: 'Undo', run: () => restoreSlides([slide.id]) } }, 6000)
+              toast({ kind: 'info', title: 'Removed', action: { label: 'Undo', run: () => restoreSlides([slide.id]) } }, 6000)
               if (slides.length <= 1) onClose()
               else onGo(index < slides.length - 1 ? index + 1 : index - 1)
             }}

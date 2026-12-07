@@ -241,7 +241,7 @@ export function Timeline() {
             </span>
             <div className="ml-auto">
               <Button size="sm" variant="secondary" icon={<Camera />} onClick={capture} disabled={!editable || !videoOk || busy} aria-keyshortcuts="M">
-                Add slide here
+                Capture this frame
               </Button>
             </div>
           </div>
@@ -309,7 +309,7 @@ export function Timeline() {
                       if (!editable) return
                       if (e.key === 'Delete' || e.key === 'Backspace') {
                         e.preventDefault()
-                        void removeBoundary(i).then(() => toast({ kind: 'info', title: 'Cut removed', body: 'The two slides were merged.' }))
+                        void removeBoundary(i).then(() => toast({ kind: 'info', title: 'Cut removed', body: 'The two pictures were merged.' }))
                       } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                         e.preventDefault()
                         const dt = (e.key === 'ArrowLeft' ? -1 : 1) / (analysis?.fps || 5)

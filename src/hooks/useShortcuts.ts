@@ -26,12 +26,14 @@ export const SHORTCUTS: ShortcutGroup[] = [
     title: 'Results',
     items: [
       { keys: ['E'], label: 'Export' },
+      { keys: ['A'], label: 'Describe with AI' },
+      { keys: ['/'], label: 'Search descriptions' },
       { keys: ['1'], label: PRESETS.hard.label },
       { keys: ['2'], label: PRESETS.balanced.label },
       { keys: ['3'], label: PRESETS.everything.label },
       { keys: ['D'], label: 'Show / hide duplicates' },
-      { keys: [mod, 'A'], label: 'Select all slides' },
-      { keys: ['Del'], label: 'Remove selected slides' },
+      { keys: [mod, 'A'], label: 'Select all' },
+      { keys: ['Del'], label: 'Remove selected' },
       { keys: ['Esc'], label: 'Clear selection' },
     ],
   },
@@ -40,7 +42,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
     items: [
       { keys: ['Space'], label: 'Play / pause' },
       { keys: [',', '.'], label: 'Step back / forward' },
-      { keys: ['M'], label: 'Add slide at playhead' },
+      { keys: ['M'], label: 'Capture the frame at the playhead' },
       { keys: ['←', '→'], label: 'Move focused cut' },
       { keys: ['Del'], label: 'Delete focused cut' },
     ],
@@ -48,7 +50,7 @@ export const SHORTCUTS: ShortcutGroup[] = [
   {
     title: 'Viewer',
     items: [
-      { keys: ['←', '→'], label: 'Previous / next slide' },
+      { keys: ['←', '→'], label: 'Previous / next picture' },
       { keys: ['+', '−'], label: 'Zoom in / out' },
       { keys: ['0'], label: 'Reset zoom' },
       { keys: ['Esc'], label: 'Close' },
@@ -88,7 +90,7 @@ export function useShortcuts(openPicker: () => void) {
         e.preventDefault()
         const { visible } = selectSlides(app)
         app.setSelection(visible.map((s) => s.id))
-        ui.announce(`${visible.length} slides selected`)
+        ui.announce(`${visible.length} selected`)
         return
       }
       if (!plain) return
@@ -110,6 +112,14 @@ export function useShortcuts(openPicker: () => void) {
         return
       } else if (k === 'e' || k === 'E') {
         ui.setExportOpen(true)
+      } else if (k === 'a' || k === 'A') {
+        ui.setAiOpen(true)
+      } else if (k === '/') {
+        const search = document.querySelector<HTMLInputElement>('input[aria-label="Search photos by AI description"]')
+        if (search) {
+          e.preventDefault()
+          search.focus()
+        }
       } else if (k === 'd' || k === 'D') {
         app.setShowDuplicates(!app.showDuplicates)
         ui.announce(app.showDuplicates ? 'Duplicates hidden' : 'Duplicates shown')
@@ -124,7 +134,7 @@ export function useShortcuts(openPicker: () => void) {
         app.removeSlides(ids)
         toast({
           kind: 'info',
-          title: `Removed ${ids.length} slide${ids.length === 1 ? '' : 's'}`,
+          title: `Removed ${ids.length} picture${ids.length === 1 ? '' : 's'}`,
           action: { label: 'Undo', run: () => useApp.getState().restoreSlides(ids) },
         })
       } else if (k === 'Escape' && app.selection.length) {

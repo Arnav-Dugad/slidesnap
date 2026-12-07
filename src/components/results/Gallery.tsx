@@ -89,7 +89,7 @@ export function Gallery({ slides }: { slides: Slide[] }) {
 
   const label = (id: string | number) => {
     const s = slides.find((x) => x.id === String(id))
-    return s?.number ? `Slide ${s.number}` : 'Slide'
+    return s?.number ? `Picture ${s.number}` : 'Picture'
   }
   const pos = (id: string | number) => slides.findIndex((x) => x.id === String(id)) + 1
 
@@ -97,8 +97,8 @@ export function Gallery({ slides }: { slides: Slide[] }) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-3xl border border-dashed border-line-strong px-6 py-16 text-center">
         <ImageOff className="size-8 text-subtle" />
-        <p className="font-medium">No slides to show</p>
-        <p className="max-w-sm text-sm text-muted">Try a higher sensitivity, show duplicates, or add a slide manually from the timeline.</p>
+        <p className="font-medium">Nothing to show</p>
+        <p className="max-w-sm text-sm text-muted">Try a higher sensitivity, show duplicates, clear the search, or capture a frame from the timeline.</p>
       </div>
     )
 
@@ -121,7 +121,7 @@ export function Gallery({ slides }: { slides: Slide[] }) {
         <motion.div
           layout
           role="list"
-          aria-label="Extracted slides"
+          aria-label="Extracted pictures"
           className="grid gap-3 sm:gap-4 [grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr))]"
         >
           <AnimatePresence initial={false}>
