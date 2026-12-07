@@ -69,8 +69,7 @@ export const SlideCard = memo(
             aria-pressed={selected}
           >
             {img ? (
-              <motion.img
-                layoutId={`slide-img-${slide.id}`}
+              <img
                 src={img.thumbUrl}
                 alt=""
                 draggable={false}

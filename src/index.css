@@ -84,6 +84,8 @@
 
 /* ───────────── Base ───────────── */
 html {
+  /* Keep the scrollbar's space when scrolling is locked (viewer open), so the page doesn't jump sideways. */
+  scrollbar-gutter: stable;
   -webkit-text-size-adjust: 100%;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;

@@ -1,4 +1,4 @@
-import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion'
+import { AnimatePresence, motion, useMotionValue, animate, usePresence } from 'framer-motion'
 import { ChevronLeft, ChevronRight, Clipboard, Download, Locate, Minus, Pause, Play, Plus, Sparkles, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { insightDate } from '../../ai/insight'
 import { useAi } from '../../store/ai'
@@ -197,6 +197,21 @@ export function Lightbox({ slides }: { slides: Slide[] }) {
   const setLightbox = useUi((s) => s.setLightbox)
   const index = slides.findIndex((s) => s.id === id)
   const slide = index >= 0 ? slides[index] : null
+  const open = !!slide
+  // The open picture left the list (removed, filtered out): close properly,
+  // or the app would think the viewer is still open and ignore shortcuts.
+  useEffect(() => {
+    if (id && !slide) setLightbox(null)
+  }, [id, slide, setLightbox])
+  // Scroll lock follows "open", not the viewer's lifetime: the viewer stays
+  // mounted while it fades out, and must not keep the page locked.
+  useEffect(() => {
+    if (!open) return
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = ''
+    }
+  }, [open])
   return createPortal(
     <AnimatePresence>{slide && <Viewer key="lb" slide={slide} index={index} slides={slides} onClose={() => setLightbox(null)} onGo={(i) => setLightbox(slides[i].id)} />}</AnimatePresence>,
     document.body,
@@ -204,6 +219,15 @@ export function Lightbox({ slides }: { slides: Slide[] }) {
 }
 
 function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: number; slides: Slide[]; onClose: () => void; onGo: (i: number) => void }) {
+  // Removal is ours to signal: after browsing with the arrows, the shared
+  // card-to-viewer image never reports its exit as finished, which left an
+  // invisible full-screen viewer behind (eating clicks and scrolling).
+  const [isPresent, safeToRemove] = usePresence()
+  useEffect(() => {
+    if (isPresent) return
+    const t = setTimeout(() => safeToRemove?.(), 260)
+    return () => clearTimeout(t)
+  }, [isPresent, safeToRemove])
   const removeSlides = useApp((s) => s.removeSlides)
   const file = useApp((s) => s.file)
   const hasInsight = useAi((s) => !!s.insights[slide.id])
@@ -278,12 +302,9 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
       else return
       e.preventDefault()
     }
+    if (!isPresent) return // closing: keys belong to the page again
     window.addEventListener('keydown', onKey, true)
-    document.body.style.overflow = 'hidden'
-    return () => {
-      window.removeEventListener('keydown', onKey, true)
-      document.body.style.overflow = ''
-    }
+    return () => window.removeEventListener('keydown', onKey, true)
   })
 
   // Wheel zoom + pointer pan + pinch.
@@ -310,11 +331,11 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
   const chrome = hasInsight ? 300 : 180
   return (
     <motion.div
-      style={{ '--chrome': `${chrome}px` } as React.CSSProperties}
+      style={{ '--chrome': `${chrome}px`, pointerEvents: isPresent ? undefined : 'none' } as React.CSSProperties}
       className="fixed inset-0 z-[120] flex flex-col bg-black/85 backdrop-blur-xl"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
+      exit={{ opacity: 0, transition: { duration: 0.2 } }}
       role="dialog"
       aria-modal="true"
       aria-label={`Slide ${slide.number ?? ''} viewer`}
@@ -382,8 +403,14 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
             <ClipPlayer slide={slide} file={file} />
           ) : info ? (
             <motion.div style={{ scale, x, y }} className="relative flex max-h-full max-w-full cursor-grab items-center justify-center active:cursor-grabbing">
+              {/* A plain zoom-in, keyed per picture. (A shared card-to-viewer
+                  morph left closed viewers stuck on screen and threw layout
+                  errors when browsing quickly.) */}
               <motion.img
-                layoutId={`slide-img-${slide.id}`}
+                key={slide.id}
+                initial={{ opacity: 0, scale: 0.94 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 380, damping: 32 }}
                 src={info.thumbUrl}
                 alt={`Slide ${slide.number ?? ''} at ${formatTime(slide.t)}`}
                 className="max-h-[calc(100dvh-var(--chrome))] max-w-full rounded-lg object-contain shadow-2xl"
