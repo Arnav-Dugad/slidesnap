@@ -19,6 +19,15 @@ export const TOKENS = ['{name}', '{index}', '{timestamp}', '{start}', '{end}', '
 /** A good template once photos have AI titles and dates. */
 export const PHOTO_TEMPLATE = '{taken}_{title}_{index}'
 
+/**
+ * The template for one file: with the default template, a photo the AI has
+ * described is named by its date and title; anything else keeps the default.
+ * A template the user typed is used as is.
+ */
+export function templateFor(template: string, described: boolean): string {
+  return described && (!template || template === DEFAULT_TEMPLATE) ? PHOTO_TEMPLATE : template
+}
+
 const ILLEGAL = /[<>:"/\\|?*\u0000-\u001f]/g
 
 export function sanitize(s: string): string {

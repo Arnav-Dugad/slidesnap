@@ -5,7 +5,7 @@
  * the user ticks "Remember". Only photos the user asks to describe are sent.
  */
 import { create } from 'zustand'
-import { AiError, PROVIDERS, type Provider } from '../ai/meta'
+import { AiError, OLLAMA_DEFAULT_URL, PROVIDERS, type Provider } from '../ai/meta'
 import type { Insight } from '../ai/insight'
 import type { Slide } from './app'
 import { useApp } from './app'
@@ -21,7 +21,12 @@ interface Settings {
 }
 
 function loadSettings(): Settings {
-  const base: Settings = { provider: 'claude', models: { claude: PROVIDERS.claude.defaultModel, gemini: PROVIDERS.gemini.defaultModel }, remember: false }
+  // Free and private by default: a model running on this PC.
+  const base: Settings = {
+    provider: 'local',
+    models: { local: PROVIDERS.local.defaultModel, claude: PROVIDERS.claude.defaultModel, gemini: PROVIDERS.gemini.defaultModel },
+    remember: false,
+  }
   try {
     const s = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}')
     return { ...base, ...s, models: { ...base.models, ...(s.models ?? {}) } }
@@ -102,7 +107,8 @@ export const useAi = create<AiState>((set, get) => {
 
     describe: async (slides) => {
       const { provider, keys, models } = get()
-      const key = keys[provider]
+      // For the local provider the "key" is Ollama's address.
+      const key = provider === 'local' ? keys.local || OLLAMA_DEFAULT_URL : keys[provider]
       if (!key) throw new AiError(`Add your ${PROVIDERS[provider].name} API key first.`, 'auth')
       const todo = slides.filter((s) => s.image)
       if (!todo.length) return
@@ -135,17 +141,18 @@ export const useAi = create<AiState>((set, get) => {
           })
         } catch (e) {
           const err = e instanceof AiError ? e : new AiError((e as Error).message, 'other')
-          if (err.kind === 'auth') fatal = err
+          if (err.kind === 'auth' || err.kind === 'offline') fatal = err
           set((s) => ({ status: { ...s.status, [slide.id]: 'error' }, errors: { ...s.errors, [slide.id]: err.message } }))
         } finally {
           set((s) => ({ progress: s.progress && { ...s.progress, done: s.progress.done + 1 } }))
         }
       }
-      // A few requests at a time: fast, and kind to rate limits.
+      // Cloud: a few requests at a time (fast, kind to rate limits). Local:
+      // one at a time, since a single GPU works through them in turn anyway.
       const lane = async () => {
         while (!cancelled && !fatal && next < todo.length) await one(todo[next++])
       }
-      await Promise.all([lane(), lane(), lane()])
+      await Promise.all(provider === 'local' ? [lane()] : [lane(), lane(), lane()])
       // Whatever never started is no longer queued.
       set((s) => ({
         progress: null,

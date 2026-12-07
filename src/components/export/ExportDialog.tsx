@@ -9,7 +9,7 @@ import { useApp } from '../../store/app'
 import { toast, useUi } from '../../store/ui'
 import { useExportSettings } from '../../store/exportSettings'
 import { canEncodeWebp, EXT, type ImageFormat } from '../../export/encode'
-import { DEFAULT_TEMPLATE, PHOTO_TEMPLATE, TOKENS, expandTemplate } from '../../export/filename'
+import { DEFAULT_TEMPLATE, PHOTO_TEMPLATE, TOKENS, expandTemplate, templateFor } from '../../export/filename'
 import { asClip, downloadFiles, downloadPdf, downloadZip } from '../../export/actions'
 import { cn } from '../../lib/cn'
 import { isWindows, onIntegratedIntel } from '../../lib/gpu'
@@ -67,7 +67,7 @@ export function ExportDialog() {
   const preview = useMemo(() => {
     const s = slides[0]
     if (!s) return ''
-    const base = expandTemplate(settings.template, {
+    const base = expandTemplate(templateFor(settings.template, !!insights[s.id]), {
       name: videoName,
       index: s.number ?? 1,
       total: slides.length,
@@ -283,7 +283,12 @@ export function ExportDialog() {
               />
               <Button variant="ghost" aria-label="Reset file name template" onClick={() => settings.update({ template: DEFAULT_TEMPLATE })} icon={<RotateCcw />} />
             </div>
-            {described > 0 && settings.template !== PHOTO_TEMPLATE && (
+            {described > 0 && settings.template === DEFAULT_TEMPLATE && (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-subtle">
+                <Sparkles className="size-3.5 shrink-0" aria-hidden /> Described photos are named by date and title: {PHOTO_TEMPLATE}
+              </p>
+            )}
+            {described > 0 && settings.template !== DEFAULT_TEMPLATE && settings.template !== PHOTO_TEMPLATE && (
               <Button size="sm" variant="ghost" icon={<Sparkles />} className="mt-2" onClick={() => settings.update({ template: PHOTO_TEMPLATE })}>
                 Name by date &amp; title
               </Button>

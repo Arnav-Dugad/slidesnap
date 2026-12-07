@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PHOTO_TEMPLATE, expandTemplate } from '../filename'
+import { DEFAULT_TEMPLATE, PHOTO_TEMPLATE, expandTemplate, templateFor } from '../filename'
 
 const ctx = { name: 'holiday.mp4', index: 3, total: 40, start: 10, end: 14, t: 12, width: 958, height: 679 }
 
@@ -15,5 +15,11 @@ describe('file name templates', () => {
 
   it('strips characters Windows does not allow', () => {
     expect(expandTemplate('{title}', { ...ctx, title: 'Cake: "best" day?' })).toBe('Cake- -best- day-')
+  })
+
+  it('names described photos by date and title unless the user chose a template', () => {
+    expect(templateFor(DEFAULT_TEMPLATE, true)).toBe(PHOTO_TEMPLATE)
+    expect(templateFor(DEFAULT_TEMPLATE, false)).toBe(DEFAULT_TEMPLATE)
+    expect(templateFor('{name}-{index}', true)).toBe('{name}-{index}')
   })
 })

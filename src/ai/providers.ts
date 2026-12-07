@@ -6,9 +6,9 @@ import Anthropic from '@anthropic-ai/sdk'
 import { GoogleGenAI } from '@google/genai'
 import { INSIGHT_JSON_SCHEMA, InsightSchema, SYSTEM_PROMPT, USER_PROMPT, type Insight } from './insight'
 
-import { AiError, type ModelOption, type PhotoInput, type Provider } from './meta'
+import { AiError, OLLAMA_DEFAULT_URL, type ModelOption, type PhotoInput, type Provider } from './meta'
 
-export { AiError, PROVIDERS, type ModelOption, type PhotoInput, type Provider } from './meta'
+export { AiError, LOCAL_MODELS, OLLAMA_DEFAULT_URL, PROVIDERS, type ModelOption, type PhotoInput, type Provider } from './meta'
 
 // ─── Claude ────────────────────────────────────────────────────────────
 const claudeClient = (apiKey: string) => new Anthropic({ apiKey, dangerouslyAllowBrowser: true })
@@ -118,6 +118,56 @@ async function listGemini(apiKey: string): Promise<ModelOption[]> {
   return out
 }
 
+// ─── Ollama (free, on this PC) ─────────────────────────────────────────
+const base = (url: string) => (url || OLLAMA_DEFAULT_URL).replace(/\/+$/, '')
+
+/** fetch() against Ollama, turning "can't connect" into a clear error. */
+async function ollama(url: string, path: string, body?: unknown): Promise<Response> {
+  let res: Response
+  try {
+    res = await fetch(`${base(url)}${path}`, body === undefined ? undefined : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  } catch {
+    // Network error or CORS: Ollama isn't running, or doesn't allow this site.
+    throw new AiError(`Can’t reach Ollama at ${base(url)}.`, 'offline')
+  }
+  if (res.status === 403) throw new AiError('Ollama refused this site. Add it to OLLAMA_ORIGINS (see the steps below) and restart Ollama.', 'offline')
+  return res
+}
+
+async function describeOllama(url: string, model: string, input: PhotoInput): Promise<Insight> {
+  const res = await ollama(url, '/api/chat', {
+    model,
+    stream: false,
+    format: INSIGHT_JSON_SCHEMA,
+    options: { temperature: 0 },
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: USER_PROMPT, images: [input.photo, input.strip] },
+    ],
+  })
+  if (!res.ok) {
+    const msg = await res.json().then((j: { error?: string }) => j.error ?? '', () => '')
+    if (res.status === 404 || /not found/i.test(msg)) throw new AiError(`Model ${model} isn’t installed. In a terminal: ollama pull ${model}`, 'auth')
+    throw new AiError(`Ollama: ${msg || `error ${res.status}`}`, 'other')
+  }
+  const j = (await res.json()) as { message?: { content?: string } }
+  return parse(j.message?.content ?? '', model)
+}
+
+/** Installed models that can see images. */
+async function listOllama(url: string): Promise<ModelOption[]> {
+  const res = await ollama(url, '/api/tags')
+  if (!res.ok) throw new AiError(`Ollama: error ${res.status}`, 'other')
+  const { models = [] } = (await res.json()) as { models?: Array<{ name: string; size?: number }> }
+  const out: ModelOption[] = []
+  for (const m of models) {
+    const show = await ollama(url, '/api/show', { model: m.name })
+    const caps = show.ok ? (((await show.json()) as { capabilities?: string[] }).capabilities ?? []) : []
+    if (caps.includes('vision')) out.push({ id: m.name, label: m.size ? `${m.name} · ${(m.size / 1e9).toFixed(1)} GB` : m.name })
+  }
+  return out
+}
+
 // ─── Shared ────────────────────────────────────────────────────────────
 function parse(text: string, model: string): Insight {
   let json: unknown
@@ -131,12 +181,15 @@ function parse(text: string, model: string): Insight {
   return { ...r.data, tags: r.data.tags.map((t) => t.toLowerCase()).slice(0, 10), model, at: Date.now() }
 }
 
-export function describePhoto(provider: Provider, apiKey: string, model: string, input: PhotoInput): Promise<Insight> {
-  return provider === 'claude' ? describeClaude(apiKey, model, input) : describeGemini(apiKey, model, input)
+/** `key` is the API key, or for the local provider the Ollama address. */
+export function describePhoto(provider: Provider, key: string, model: string, input: PhotoInput): Promise<Insight> {
+  if (provider === 'local') return describeOllama(key, model, input)
+  return provider === 'claude' ? describeClaude(key, model, input) : describeGemini(key, model, input)
 }
 
-export function listModels(provider: Provider, apiKey: string): Promise<ModelOption[]> {
-  return provider === 'claude' ? listClaude(apiKey) : listGemini(apiKey)
+export function listModels(provider: Provider, key: string): Promise<ModelOption[]> {
+  if (provider === 'local') return listOllama(key)
+  return provider === 'claude' ? listClaude(key) : listGemini(key)
 }
 
 /** The photo (long side ≤ 1568 px) and its bottom strip enlarged, as JPEG base64. */

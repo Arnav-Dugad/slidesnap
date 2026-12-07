@@ -6,7 +6,7 @@ import { formatTime } from '../lib/format'
 import { exportClip } from './clips'
 import { withExif, type PhotoMeta } from './exif'
 import { EXT, encodeImage, type EncodeOptions } from './encode'
-import { expandTemplate, uniqueNames } from './filename'
+import { expandTemplate, templateFor, uniqueNames } from './filename'
 import { makePdf } from './pdf'
 import { makeZip } from './zip'
 
@@ -58,7 +58,7 @@ function photoMeta(i: Insight | undefined, s: ExportSettings): PhotoMeta {
 function baseNames(slides: Slide[], videoName: string, s: ExportSettings) {
   return uniqueNames(
     slides.map((sl, i) =>
-      expandTemplate(s.template, {
+      expandTemplate(templateFor(s.template, !!insightOf(sl)), {
         name: videoName,
         index: sl.number ?? i + 1,
         total: slides.length,
