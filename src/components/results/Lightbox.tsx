@@ -205,11 +205,24 @@ export function Lightbox({ slides }: { slides: Slide[] }) {
   }, [id, slide, setLightbox])
   // Scroll lock follows "open", not the viewer's lifetime: the viewer stays
   // mounted while it fades out, and must not keep the page locked.
+  // The last focused element outside any overlay: where focus returns on close
+  // (usually the picture's card). Read before the viewer moves focus to Close.
+  const lastFocus = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    const onFocus = (e: FocusEvent) => {
+      const t = e.target as HTMLElement
+      if (t instanceof HTMLElement && !t.closest('[aria-modal="true"]')) lastFocus.current = t
+    }
+    document.addEventListener('focusin', onFocus)
+    return () => document.removeEventListener('focusin', onFocus)
+  }, [])
   useEffect(() => {
     if (!open) return
     document.body.style.overflow = 'hidden'
+    const opener = lastFocus.current
     return () => {
       document.body.style.overflow = ''
+      if (opener?.isConnected) opener.focus({ preventScroll: true })
     }
   }, [open])
   return createPortal(
@@ -310,6 +323,7 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
   // Wheel zoom + pointer pan + pinch.
   const pointers = useRef(new Map<number, { x: number; y: number }>())
   const pinch = useRef<{ dist: number; zoom: number } | null>(null)
+  const swipe = useRef<{ x: number; y: number; t: number } | null>(null)
   const center = (cx: number, cy: number) => {
     const r = stage.current!.getBoundingClientRect()
     return [cx - r.left - r.width / 2, cy - r.top - r.height / 2] as const
@@ -370,6 +384,7 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
           if ((e.target as HTMLElement).closest('[data-clip-player]')) return
           ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
           pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+          swipe.current = pointers.current.size === 1 && scale.get() <= 1.01 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null
           if (pointers.current.size === 2) {
             const [a, b] = [...pointers.current.values()]
             pinch.current = { dist: Math.hypot(a.x - b.x, a.y - b.y), zoom: scale.get() }
@@ -387,14 +402,26 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
           } else if (scale.get() > 1) {
             x.set(x.get() + e.clientX - prevP.x)
             y.set(y.get() + e.clientY - prevP.y)
+          } else if (swipe.current) {
+            // Not zoomed: the picture follows a horizontal swipe a little.
+            x.set((e.clientX - swipe.current.x) * 0.35)
           }
         }}
         onPointerUp={(e) => {
-          const start = pointers.current.get(e.pointerId)
           pointers.current.delete(e.pointerId)
           if (pointers.current.size < 2) pinch.current = null
+          // Swipe left/right (not zoomed) for the next/previous picture.
+          const sw = swipe.current
+          swipe.current = null
+          if (sw && scale.get() <= 1.01) {
+            const dx = e.clientX - sw.x
+            const dy = e.clientY - sw.y
+            if (Math.abs(dx) > 60 && Math.abs(dx) > 1.5 * Math.abs(dy) && performance.now() - sw.t < 800) {
+              if (dx < 0) next()
+              else prev()
+            }
+          }
           if (scale.get() <= 1.01) reset()
-          void start
         }}
         onPointerCancel={(e) => pointers.current.delete(e.pointerId)}
       >

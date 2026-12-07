@@ -71,6 +71,8 @@ export const SlideCard = memo(
             {img ? (
               <img
                 src={img.thumbUrl}
+                loading="lazy"
+                decoding="async"
                 alt=""
                 draggable={false}
                 className="size-full object-contain transition-transform duration-500 group-hover:scale-[1.025]"

@@ -386,7 +386,7 @@ export const useApp = create<AppState>((set, get) => {
           body: 'This looks like a screen recording or a letterboxed video, so Smart crop trimmed the surroundings.',
           action: { label: 'Keep full frame', run: () => void get().setSmartCrop(false) },
         },
-        9000,
+        6000,
       )
     get().live.forEach((l) => URL.revokeObjectURL(l.url))
     set({ live: [] })

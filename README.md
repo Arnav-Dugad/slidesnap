@@ -27,7 +27,7 @@ distinct slide as a full-resolution image. Download one, a ZIP, or a PDF.
    - Pick a preset: **Hard cuts only**, **Balanced** or **Catch everything**. Or drag the sensitivity slider. The slides re-detect instantly without decoding the video again.
    - Slides that appear more than once are flagged *Duplicate of #3* and hidden by default. Turn on **Show duplicates** to see them.
    - The **timeline** plots how much each frame changed. Drag a cut marker to move it, focus it and press <kbd>Delete</kbd> to merge two slides, or pause anywhere and click **Add slide here** to capture a frame by hand.
-   - Click a slide for the full-screen viewer, with zoom, pan, arrow keys and **Jump to** that moment in the video.
+   - Click a picture for the full-screen viewer: zoom, pan, arrow keys or swipe to browse, and **Jump to** that moment in the video.
    - <kbd>Ctrl</kbd>/<kbd>⌘</kbd>-click or <kbd>Shift</kbd>-click to select several slides. Drag cards (or use the grip button with the keyboard) to reorder them.
    - **Smart crop** trims whatever surrounds the slide: black letterbox / pillarbox bars, and in screen recordings the app window around it (title bar, toolbars, taskbar). It switches itself on when a video is clearly a screen recording or letterboxed. You get a notice and a one-click "Keep full frame".
    - Screen recordings often show the same slide twice in different framings, for example first in a window and then fullscreen. SlideSnap recognises these as duplicates and keeps the largest framing.
