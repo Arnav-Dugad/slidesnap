@@ -11,7 +11,13 @@
  *     that are both in motion.
  *  D. Drop blank pieces (black/white holds) and crossfade blend frames.
  *  E. Merge neighbouring pieces that show the same content.
+ *
+ * Video clips (see clips.ts) are found first and kept whole as their own
+ * pieces. Their samples are left out of the threshold statistics: a minute of
+ * moving footage would otherwise raise the bar until real cuts between photos
+ * no longer count.
  */
+import { explainedStep, findClips, isPan, motionModel, type ClipSpan } from './clips'
 import { frameDiff, globalDiff, isBlend, scoreSeries } from './diff'
 import { isBlank, type Signature } from './signature'
 import { MAD_SIGMA, mad, median, sensitivityParams } from './stats'
@@ -28,6 +34,8 @@ export interface SegmentParams {
 export interface Run {
   startIdx: number
   endIdx: number // inclusive
+  /** A video clip, not a still picture. */
+  clip?: boolean
 }
 
 export interface Segmentation {
@@ -36,6 +44,17 @@ export interface Segmentation {
   fps: number
   d1: Float32Array
   runs: Run[]
+  clips: ClipSpan[]
+}
+
+/** Flag runs that are (mostly) a video clip. */
+export function tagClips(runs: Run[], clips: ClipSpan[]): Run[] {
+  return runs.map((r) => {
+    const len = r.endIdx - r.startIdx + 1
+    const inside = clips.reduce((t, c) => t + Math.max(0, Math.min(r.endIdx, c.end) - Math.max(r.startIdx, c.start) + 1), 0)
+    const { clip: _, ...plain } = r
+    return inside * 2 >= len ? { ...plain, clip: true } : plain
+  })
 }
 
 export function estimateFps(sigs: Signature[]): number {
@@ -73,10 +92,16 @@ export function segment(sigs: Signature[], params: SegmentParams): Segmentation 
   const n = sigs.length
   const fps = estimateFps(sigs)
   const d1 = scoreSeries(sigs)
-  if (n === 0) return { threshold: 0, noise: 0, fps, d1, runs: [] }
-  if (n === 1) return { threshold: 0, noise: 0, fps, d1, runs: isBlank(sigs[0]) ? [] : [{ startIdx: 0, endIdx: 0 }] }
+  if (n === 0) return { threshold: 0, noise: 0, fps, d1, runs: [], clips: [] }
+  if (n === 1) return { threshold: 0, noise: 0, fps, d1, runs: isBlank(sigs[0]) ? [] : [{ startIdx: 0, endIdx: 0 }], clips: [] }
 
-  const vals = d1.subarray(1)
+  const clips = findClips(sigs, d1, fps)
+  const inClip = new Uint8Array(n)
+  for (const c of clips) inClip.fill(1, c.start, c.end + 1)
+  // Statistics from the still parts: not inside a clip, not its cut out.
+  const still: number[] = []
+  for (let i = 1; i < n; i++) if (!inClip[i] && !inClip[i - 1]) still.push(d1[i])
+  const vals = still.length >= 10 ? Float32Array.from(still) : d1.subarray(1)
   const med = median(vals)
   const sigma = MAD_SIGMA * mad(vals, med)
   const { k, floor } = sensitivityParams(params.sensitivity)
@@ -85,6 +110,10 @@ export function segment(sigs: Signature[], params: SegmentParams): Segmentation 
   const maxFade = Math.max(2, Math.round((params.maxFadeSec ?? 2.5) * fps))
 
   const m: Marks = { inter: new Uint8Array(n), cut: new Uint8Array(n) }
+  for (const c of clips) {
+    m.cut[c.start] = 1
+    if (c.end + 1 < n) m.cut[c.end + 1] = 1
+  }
 
   // Samples p..q-1 are transitional; a new piece starts at q.
   const markTransition = (p: number, q: number) => {
@@ -113,19 +142,19 @@ export function segment(sigs: Signature[], params: SegmentParams): Segmentation 
   // are bridged; truly still samples (a short static slide) are not.
   const dipMax = Math.max(1, Math.round(0.4 * fps))
   for (let i = 1; i < n; ) {
-    if (d1[i] <= noise) {
+    if (d1[i] <= noise || inClip[i]) {
       i++
       continue
     }
     let q = i
     for (;;) {
-      if (q + 1 < n && d1[q + 1] > noise) {
+      if (q + 1 < n && d1[q + 1] > noise && !inClip[q + 1]) {
         q++
         continue
       }
       let k = 1
-      while (k <= dipMax && q + k < n && d1[q + k] <= noise && d1[q + k] > noise * 0.5) k++
-      if (k > 1 && q + k < n && d1[q + k] > noise) {
+      while (k <= dipMax && q + k < n && d1[q + k] <= noise && d1[q + k] > noise * 0.5 && !inClip[q + k]) k++
+      if (k > 1 && q + k < n && d1[q + k] > noise && !inClip[q + k]) {
         q += k
         continue
       }
@@ -154,10 +183,22 @@ export function segment(sigs: Signature[], params: SegmentParams): Segmentation 
       // Sustained motion (Ken Burns etc.): only steps that stand well above
       // this stretch's own motion level are cuts.
       const evT = Math.max(T, 3 * median(d1.subarray(i, q + 1)))
-      for (let x = i; x <= q; ) {
+      let from = i
+      let to = q
+      if (isPan(motionModel(sigs, i, q))) {
+        // A pan: its steps are a shift + zoom. Steps at either end that are
+        // not (a crossfade from or to a still picture) are a transition; a
+        // fast pan's steps are as large as the fade's, so size alone misses it.
+        const unexplained = (x: number) => d1[x] <= evT && !explainedStep(sigs[x - 1].gray, sigs[x].gray)
+        while (from - i < maxFade && from < q && unexplained(from)) from++
+        if (from > i && netChange(i, from, T)) markTransition(i, from)
+        while (q - to < maxFade && to > from && q + 1 < n && unexplained(to)) to--
+        if (to < q && netChange(to + 1, q + 1, T)) markTransition(to + 1, q + 1)
+      }
+      for (let x = from; x <= to; ) {
         if (d1[x] > evT) {
           let j = x
-          while (j + 1 <= q && d1[j + 1] > evT) j++
+          while (j + 1 <= to && d1[j + 1] > evT) j++
           if (netChange(x, j, evT)) markTransition(x, j)
           x = j + 1
         } else x++
@@ -171,7 +212,7 @@ export function segment(sigs: Signature[], params: SegmentParams): Segmentation 
   const L = Math.max(2, Math.round(fps))
   for (const p of pieces(n, m)) {
     const len = p.endIdx - p.startIdx + 1
-    if (len < 2 * L + 2) continue
+    if (len < 2 * L + 2 || inClip[p.startIdx]) continue
     const first = p.startIdx + L
     const dl = new Float32Array(p.endIdx - first + 1)
     // Global score only: edges drifting with camera motion must not register.
@@ -211,7 +252,7 @@ export function segment(sigs: Signature[], params: SegmentParams): Segmentation 
   const mid = (r: Run) => sigs[(r.startIdx + r.endIdx) >> 1]
   runs = runs.filter((r, idx) => {
     const len = r.endIdx - r.startIdx + 1
-    if (len > maxFade || idx === 0 || idx === runs.length - 1) return true
+    if (len > maxFade || idx === 0 || idx === runs.length - 1 || inClip[r.startIdx]) return true
     return !isBlend(sigs[runs[idx - 1].endIdx], sigs[runs[idx + 1].startIdx], mid(r))
   })
   runs = runs
@@ -231,10 +272,11 @@ export function segment(sigs: Signature[], params: SegmentParams): Segmentation 
   const merged: Run[] = []
   for (const r of runs) {
     const prev = merged[merged.length - 1]
-    if (prev && frameDiff(sigs[prev.endIdx], sigs[r.startIdx]) < T * 0.5 && frameDiff(mid(prev), mid(r)) < T * 0.5) {
+    const clipEdge = prev && (inClip[prev.startIdx] || inClip[r.startIdx])
+    if (prev && !clipEdge && frameDiff(sigs[prev.endIdx], sigs[r.startIdx]) < T * 0.5 && frameDiff(mid(prev), mid(r)) < T * 0.5) {
       prev.endIdx = r.endIdx
     } else merged.push({ ...r })
   }
 
-  return { threshold: T, noise, fps, d1, runs: merged }
+  return { threshold: T, noise, fps, d1, runs: tagClips(merged, clips), clips }
 }

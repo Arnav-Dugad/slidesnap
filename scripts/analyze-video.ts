@@ -36,6 +36,6 @@ const box = (b: { x: number; y: number; w: number; h: number } | null | undefine
 console.log(`${stream.sigs.length} samples · threshold ${a.threshold.toFixed(3)} · ${a.contentMode ? `content mode (layout${box(a.layout)})` : 'full frames'}`)
 a.runs.forEach((r, i) => {
   const dup = r.duplicateOf !== null ? `  → duplicate of #${r.duplicateOf}` : ''
-  console.log(`#${String(i).padStart(3)} ${r.start.toFixed(1).padStart(6)}–${r.end.toFixed(1).padEnd(6)}${r.motion ? ' (motion)' : ''}${box(r.box)}${dup}`)
+  console.log(`#${String(i).padStart(3)} ${r.start.toFixed(1).padStart(6)}–${r.end.toFixed(1).padEnd(6)}${r.video ? ' (VIDEO CLIP)' : r.motion ? ' (motion)' : ''}${box(r.box)}${dup}`)
 })
 console.log(`${a.runs.filter((r) => r.duplicateOf === null).length} unique of ${a.runs.length}`)

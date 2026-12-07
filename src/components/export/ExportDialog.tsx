@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Archive, Check, FileText, Files, Loader2, RotateCcw } from 'lucide-react'
+import { Archive, Check, Cpu, FileText, Files, Film, Loader2, RotateCcw } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useSlides } from '../../hooks/useSlides'
 import { useApp } from '../../store/app'
@@ -7,8 +7,9 @@ import { toast, useUi } from '../../store/ui'
 import { useExportSettings } from '../../store/exportSettings'
 import { canEncodeWebp, EXT, type ImageFormat } from '../../export/encode'
 import { DEFAULT_TEMPLATE, TOKENS, expandTemplate } from '../../export/filename'
-import { downloadFiles, downloadPdf, downloadZip } from '../../export/actions'
+import { asClip, downloadFiles, downloadPdf, downloadZip } from '../../export/actions'
 import { cn } from '../../lib/cn'
+import { isWindows, onIntegratedIntel } from '../../lib/gpu'
 import { Dialog } from '../ui/Dialog'
 import { Segmented } from '../ui/Segmented'
 import { Slider } from '../ui/Slider'
@@ -36,6 +37,7 @@ export function ExportDialog() {
   const setOpen = useUi((s) => s.setExportOpen)
   const selection = useApp((s) => s.selection)
   const meta = useApp((s) => s.meta)
+  const file = useApp((s) => s.file)
   const settings = useExportSettings()
   const { visible } = useSlides()
 
@@ -76,17 +78,24 @@ export function ExportDialog() {
 
   const busy = progress !== null
   const lossy = output === 'pdf' || settings.format !== 'png'
+  const clipCount = slides.filter((s) => s.video).length
+  const clipsOut = output !== 'pdf' ? slides.filter((s) => asClip(s, settings, file)).length : 0
 
   const run = async () => {
     if (!slides.length || busy) return
     setProgress(0)
     try {
-      if (output === 'zip') await downloadZip(slides, videoName, settings, setProgress)
-      else if (output === 'files') await downloadFiles(slides, videoName, settings, setProgress)
+      if (output === 'zip') await downloadZip(slides, videoName, settings, file, setProgress)
+      else if (output === 'files') await downloadFiles(slides, videoName, settings, file, setProgress)
       else await downloadPdf(slides, videoName, settings, setProgress)
       toast({
         kind: 'success',
-        title: output === 'pdf' ? 'PDF ready' : `${slides.length} image${slides.length === 1 ? '' : 's'} exported`,
+        title:
+          output === 'pdf'
+            ? 'PDF ready'
+            : clipsOut
+              ? `${slides.length - clipsOut} image${slides.length - clipsOut === 1 ? '' : 's'} and ${clipsOut} clip${clipsOut === 1 ? '' : 's'} exported`
+              : `${slides.length} image${slides.length === 1 ? '' : 's'} exported`,
         body: output === 'zip' ? 'Check your downloads folder.' : undefined,
       })
       setOpen(false)
@@ -162,6 +171,33 @@ export function ExportDialog() {
             })}
           </div>
         </Field>
+
+        {clipCount > 0 && output !== 'pdf' && (
+          <Field label={`Video clips (${clipCount})`}>
+            <Segmented<'video' | 'still'>
+              label="Video clips"
+              value={settings.clips}
+              onChange={(clips) => settings.update({ clips })}
+              options={[
+                { value: 'video', label: 'Video files', hint: 'Cut, cropped, with sound' },
+                { value: 'still', label: 'Still frame', hint: 'One image, like a photo' },
+              ]}
+            />
+            {settings.clips === 'video' && !file && (
+              <p className="mt-2 flex gap-1.5 text-xs text-subtle">
+                <Film className="mt-px size-3.5 shrink-0" aria-hidden /> This session was reopened without its video, so clips export as still frames. Open the video again to export them.
+              </p>
+            )}
+            {clipsOut > 0 && isWindows() && onIntegratedIntel() && (
+              <p className="mt-2 flex gap-1.5 text-xs text-subtle">
+                <Cpu className="mt-px size-3.5 shrink-0" aria-hidden />
+                <span>
+                  Your browser is using integrated Intel graphics, which encodes video slowly. If your PC has an NVIDIA or AMD graphics card, set your browser to <strong className="font-medium text-muted">High performance</strong> in Windows Settings → System → Display → Graphics, then restart it: clips export about 20× faster.
+                </span>
+              </p>
+            )}
+          </Field>
+        )}
 
         {output !== 'pdf' && (
           <Field label="Format">

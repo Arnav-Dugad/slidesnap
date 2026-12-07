@@ -161,12 +161,12 @@ function push(a, b, t, w, h) {
   }
   return out
 }
-/** Ken Burns: bilinear crop-zoom of a 2× source. */
-function kenBurns(src, sw, sh, w, h, u) {
-  const zoom = 1 + 0.25 * u
+/** Ken Burns: bilinear crop-zoom of a 2× source. `amount` scales the zoom and pan (1 = gentle). */
+function kenBurns(src, sw, sh, w, h, u, amount = 1) {
+  const zoom = 1 + 0.25 * Math.min(3, amount) * u
   const vw = sw / zoom
   const vh = sh / zoom
-  const ox = (sw - vw) * (0.2 + 0.6 * u)
+  const ox = (sw - vw) * (0.5 + (Math.min(1, 0.6 * amount) * (u - 0.5)))
   const oy = (sh - vh) * 0.5
   const out = Buffer.allocUnsafe(w * h * 4)
   const fx = vw / w
@@ -193,6 +193,61 @@ function kenBurns(src, sw, sh, w, h, u) {
   }
   return out
 }
+/**
+ * A home-video clip: a camera looking at a scene (a photo-like picture 2× the
+ * frame), panning with handheld jitter or locked on a tripod, a person-like
+ * shape walking through, sensor noise and slight exposure drift. In 'viewer'
+ * framing it plays pillarboxed (4:3 between black bars), as a photo viewer shows it.
+ */
+const sceneCache = new Map()
+async function clipFrame(hold, w, h, k, n) {
+  const viewer = hold.opts?.frame === 'viewer'
+  const cw = viewer ? Math.round((h * 4) / 3) : w
+  const sw = cw * 2
+  const sh = h * 2
+  const key = `${hold.slide}:${sw}x${sh}`
+  if (!sceneCache.has(key)) sceneCache.set(key, await sharp(Buffer.from(photoSvg(hold.slide, sw, sh))).ensureAlpha().raw().toBuffer())
+  const src = sceneCache.get(key)
+  const u = n > 1 ? k / (n - 1) : 0
+  const t = k / 30
+  const tripod = hold.clip === 'tripod'
+  const zoom = 1.6
+  const vw = sw / zoom
+  const vh = sh / zoom
+  const jx = tripod ? 0 : 9 * Math.sin(t * 7.3) + 5 * Math.sin(t * 13.1 + 1)
+  const jy = tripod ? 0 : 7 * Math.sin(t * 6.1 + 2) + 4 * Math.sin(t * 15.7)
+  const ox = Math.max(0, Math.min(sw - vw, (sw - vw) * (tripod ? 0.4 : 0.15 + 0.6 * u) + jx))
+  const oy = Math.max(0, Math.min(sh - vh, (sh - vh) * 0.5 + jy))
+  const gain = 1 + 0.04 * Math.sin(t * 2.3)
+  // The walking subject (in scene coordinates).
+  const px = sw * (0.15 + 0.7 * u)
+  const py = sh * 0.55 + 12 * Math.abs(Math.sin(t * 8))
+  let seed = (hold.slide * 7919 + k * 104729) >>> 0
+  const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296)
+  const out = Buffer.alloc(w * h * 4)
+  const x0 = viewer ? Math.round((w - cw) / 2) : 0
+  const fx = vw / cw
+  const fy = vh / h
+  for (let y = 0; y < h; y++) {
+    const sy = Math.min(sh - 1, Math.max(0, Math.round(oy + y * fy)))
+    for (let x = 0; x < cw; x++) {
+      const sx = Math.min(sw - 1, Math.max(0, Math.round(ox + x * fx)))
+      const p = (sy * sw + sx) * 4
+      const d = (y * w + x0 + x) * 4
+      let r = src[p], g = src[p + 1], b = src[p + 2]
+      const dx = (sx - px) / (sw * 0.05)
+      const dy = (sy - py) / (sh * 0.16)
+      if (dx * dx + dy * dy < 1) { r = 215; g = 160; b = 120 } // body
+      const noise = (rnd() - 0.5) * 14
+      out[d] = Math.max(0, Math.min(255, r * gain + noise))
+      out[d + 1] = Math.max(0, Math.min(255, g * gain + noise))
+      out[d + 2] = Math.max(0, Math.min(255, b * gain + noise))
+    }
+  }
+  for (let c = 3; c < out.length; c += 4) out[c] = 255
+  return out
+}
+
 function cursor(frame, w, h, u) {
   const out = Buffer.from(frame)
   const cx = Math.round(w * (0.2 + 0.6 * u))
@@ -228,8 +283,9 @@ async function build(name, spec) {
   const holds = steps.filter((s) => s.slide !== undefined)
   const truth = []
   let frame = 0
-  const frameAt = async (hold, u) => {
-    if (hold.kb) return kenBurns(await slidePixels(hold.slide, w * 2, h * 2, hold.opts), w * 2, h * 2, w, h, u)
+  const frameAt = async (hold, u, k = 0, n = 1) => {
+    if (hold.clip) return clipFrame(hold, w, h, u >= 1 ? n - 1 : k, n)
+    if (hold.kb) return kenBurns(await slidePixels(hold.slide, w * 2, h * 2, hold.opts), w * 2, h * 2, w, h, u, typeof hold.kb === 'number' ? hold.kb : 1)
     const base = await slidePixels(hold.slide, w, h, hold.opts)
     return hold.cursor ? cursor(base, w, h, u) : base
   }
@@ -237,8 +293,8 @@ async function build(name, spec) {
     const st = steps[i]
     if (st.slide !== undefined) {
       const n = Math.max(1, Math.round(st.sec * fps))
-      truth.push({ slide: st.slide, start: frame / fps, end: (frame + n) / fps })
-      for (let k = 0; k < n; k++) await write(await frameAt(st, n > 1 ? k / (n - 1) : 0))
+      truth.push({ slide: st.slide, start: frame / fps, end: (frame + n) / fps, ...(st.clip ? { video: true } : {}) })
+      for (let k = 0; k < n; k++) await write(await frameAt(st, n > 1 ? k / (n - 1) : 0, k, n))
       frame += n
     } else if (st.t !== 'cut') {
       const a = await frameAt(steps[i - 1], 1)
@@ -260,9 +316,10 @@ async function build(name, spec) {
   ff.stdin.end()
   await new Promise((r, j) => ff.on('close', (code) => (code === 0 ? r() : j(new Error(`ffmpeg exited ${code}`)))))
   // `uid` marks the same picture shown in different framings (one unique slide).
-  const unique = new Set(holds.map((h) => h.uid ?? `${h.slide}:${JSON.stringify(h.opts ?? {})}`)).size
-  console.log(`✓ ${name}  ${holds.length} slides (${unique} unique), ${(frame / fps).toFixed(1)}s`)
-  return { file: name, slides: holds.length, unique, duration: frame / fps, truth, notes: spec.notes }
+  const unique = new Set(holds.map((h) => h.uid ?? `${h.slide}:${h.clip ?? ''}:${JSON.stringify(h.opts ?? {})}`)).size
+  const clips = holds.filter((h) => h.clip).length
+  console.log(`✓ ${name}  ${holds.length} slides (${unique} unique${clips ? `, ${clips} video clips` : ''}), ${(frame / fps).toFixed(1)}s`)
+  return { file: name, slides: holds.length, unique, clips, duration: frame / fps, truth, notes: spec.notes }
 }
 
 const seq = (holds, trans) => holds.flatMap((h, i) => (i ? [typeof trans === 'function' ? trans(i) : trans, h] : [h]))
@@ -340,6 +397,23 @@ const VIDEOS = {
         ...[67, 68, 61].map((id) => ({ slide: id, sec: 1.4, opts: { frame: 'viewer' }, uid: `p${id}` })),
       ],
       { t: 'cut' },
+    ),
+  },
+  '10-photos-with-clips.mp4': {
+    gop: 250,
+    notes: 'Photo slideshow (fullscreen viewer) with home-video clips playing in between: handheld (6s), tripod with only a person moving (4s), and a short handheld clip (2.5s); one photo is a fast Ken Burns pan and must stay a photo. Expect 5 photos and 3 videos.',
+    steps: seq(
+      [
+        { slide: 70, sec: 3, opts: { frame: 'viewer' } },
+        { slide: 80, sec: 6, clip: 'handheld', opts: { frame: 'viewer' } },
+        { slide: 71, sec: 2.5, opts: { frame: 'viewer' } },
+        { slide: 72, sec: 5, kb: 2 }, // a fast Ken Burns pan (50% zoom): still one photo
+        { slide: 81, sec: 4, clip: 'tripod', opts: { frame: 'viewer' } },
+        { slide: 73, sec: 3, opts: { frame: 'viewer' } },
+        { slide: 82, sec: 2.5, clip: 'handheld', opts: { frame: 'viewer' } },
+        { slide: 74, sec: 2, opts: { frame: 'viewer' } },
+      ],
+      (i) => (i === 3 ? { t: 'fade', sec: 0.6 } : { t: 'cut' }),
     ),
   },
 }

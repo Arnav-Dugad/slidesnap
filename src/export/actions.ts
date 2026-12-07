@@ -1,5 +1,6 @@
 import type { Slide } from '../store/app'
 import { toast } from '../store/ui'
+import { exportClip } from './clips'
 import { EXT, encodeImage, type EncodeOptions } from './encode'
 import { expandTemplate, uniqueNames } from './filename'
 import { makePdf } from './pdf'
@@ -29,9 +30,12 @@ export async function copySlide(slide: Slide) {
 
 export interface ExportSettings extends EncodeOptions {
   template: string
+  /** Video clips: export the clip itself, or one still frame like a photo. */
+  clips: 'video' | 'still'
 }
 
-function names(slides: Slide[], videoName: string, s: ExportSettings) {
+/** File names without extension. */
+function baseNames(slides: Slide[], videoName: string, s: ExportSettings) {
   return uniqueNames(
     slides.map((sl, i) =>
       expandTemplate(s.template, {
@@ -45,33 +49,75 @@ function names(slides: Slide[], videoName: string, s: ExportSettings) {
         height: sl.image?.height ?? 0,
       }),
     ),
-  ).map((n) => `${n}.${EXT[s.format]}`)
+  )
 }
 
-export async function downloadSingle(slide: Slide, videoName: string, s: ExportSettings) {
-  if (!slide.image) return
-  const blob = await encodeImage(slide.image.blob, s)
-  saveBlob(blob, names([slide], videoName, s)[0])
-}
+/** Will this slide be exported as a video file? (Needs the source video, which reopened sessions don't have.) */
+export const asClip = (slide: Slide, s: Pick<ExportSettings, 'clips'>, file: File | null) => slide.video && s.clips === 'video' && !!file
 
-export async function downloadZip(slides: Slide[], videoName: string, s: ExportSettings, onProgress: (f: number) => void) {
-  const ready = slides.filter((x) => x.image)
-  const fileNames = names(ready, videoName, s)
-  const files: Array<{ name: string; blob: Blob }> = []
-  for (let i = 0; i < ready.length; i++) {
-    files.push({ name: fileNames[i], blob: await encodeImage(ready[i].image!.blob, s) })
-    onProgress(((i + 1) / ready.length) * 0.8)
+/** Encode one slide: its image, or its clip cut from the source video. */
+async function render(slide: Slide, base: string, s: ExportSettings, file: File | null, onProgress?: (p: number) => void) {
+  if (asClip(slide, s, file)) {
+    const c = slide.image?.crop ?? null
+    const clip = await exportClip(file!, slide.start, slide.end, c, onProgress)
+    return { name: `${base}.${clip.ext}`, blob: clip.blob }
   }
-  const zip = await makeZip(files, (d) => onProgress(0.8 + 0.2 * (d / files.length)))
+  const blob = await encodeImage(slide.image!.blob, s)
+  onProgress?.(1)
+  return { name: `${base}.${EXT[s.format]}`, blob }
+}
+
+/** Work per slide, for progress: a clip costs about as much as 8 photos per second of video. */
+const weight = (slide: Slide, s: ExportSettings, file: File | null) => (asClip(slide, s, file) ? 1 + 8 * slide.duration : 1)
+
+/** Render slides in order, reporting overall progress (0..1). */
+async function* renderAll(slides: Slide[], videoName: string, s: ExportSettings, file: File | null, onProgress: (f: number) => void) {
+  const names = baseNames(slides, videoName, s)
+  const weights = slides.map((x) => weight(x, s, file))
+  const total = weights.reduce((a, b) => a + b, 0)
+  let done = 0
+  for (let i = 0; i < slides.length; i++) {
+    yield await render(slides[i], names[i], s, file, (p) => onProgress((done + weights[i] * p) / total))
+    done += weights[i]
+    onProgress(done / total)
+  }
+}
+
+export async function downloadSingle(slide: Slide, videoName: string, s: ExportSettings, file: File | null) {
+  if (!slide.image) return
+  const out = await render(slide, baseNames([slide], videoName, s)[0], s, file)
+  saveBlob(out.blob, out.name)
+}
+
+/** Download one slide from the UI (a clip shows progress; errors become a toast). */
+export async function downloadSlide(slide: Slide) {
+  const { useApp } = await import('../store/app')
+  const { useExportSettings } = await import('../store/exportSettings')
+  const { meta, file } = useApp.getState()
+  const settings = useExportSettings.getState()
+  const clip = asClip(slide, settings, file)
+  const tid = clip ? toast({ kind: 'info', title: 'Saving clip…', body: `${Math.round(slide.duration)} s of video, cropped and re-encoded on your device.` }, 0) : 0
+  try {
+    await downloadSingle(slide, meta?.name ?? 'video', settings, file)
+  } catch (e) {
+    toast({ kind: 'error', title: clip ? 'Couldn’t export the clip' : 'Download failed', body: (e as Error).message })
+  } finally {
+    if (tid) (await import('../store/ui')).useUi.getState().dismissToast(tid)
+  }
+}
+
+export async function downloadZip(slides: Slide[], videoName: string, s: ExportSettings, file: File | null, onProgress: (f: number) => void) {
+  const ready = slides.filter((x) => x.image)
+  const files: Array<{ name: string; blob: Blob }> = []
+  for await (const f of renderAll(ready, videoName, s, file, (p) => onProgress(p * 0.9))) files.push(f)
+  const zip = await makeZip(files, (d) => onProgress(0.9 + 0.1 * (d / files.length)))
   saveBlob(zip, `${videoName.replace(/\.[^.]+$/, '')}_slides.zip`)
 }
 
-export async function downloadFiles(slides: Slide[], videoName: string, s: ExportSettings, onProgress: (f: number) => void) {
+export async function downloadFiles(slides: Slide[], videoName: string, s: ExportSettings, file: File | null, onProgress: (f: number) => void) {
   const ready = slides.filter((x) => x.image)
-  const fileNames = names(ready, videoName, s)
-  for (let i = 0; i < ready.length; i++) {
-    saveBlob(await encodeImage(ready[i].image!.blob, s), fileNames[i])
-    onProgress((i + 1) / ready.length)
+  for await (const f of renderAll(ready, videoName, s, file, onProgress)) {
+    saveBlob(f.blob, f.name)
     // Browsers throttle bursts of downloads.
     await new Promise((r) => setTimeout(r, 250))
   }

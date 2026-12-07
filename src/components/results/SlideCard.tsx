@@ -1,5 +1,5 @@
 import { motion } from 'framer-motion'
-import { Check, Clipboard, Copy, Download, Expand, GripVertical, Hand, Move3d, Trash2 } from 'lucide-react'
+import { Check, Clipboard, Copy, Download, Expand, Film, GripVertical, Hand, Move3d, Trash2 } from 'lucide-react'
 import { forwardRef, memo, type CSSProperties, type HTMLAttributes } from 'react'
 import type { Slide } from '../../store/app'
 import { formatDuration, formatTime } from '../../lib/format'
@@ -43,7 +43,7 @@ export const SlideCard = memo(
             dragging && 'shadow-2xl',
             slide.duplicateOf && 'opacity-70',
           )}
-          aria-label={`Slide ${slide.number ?? ''}${slide.duplicateOf ? `, duplicate of slide ${slide.duplicateOfNumber}` : ''}, ${formatTime(slide.start)} to ${formatTime(slide.end)}`}
+          aria-label={`${slide.video ? 'Video clip' : 'Slide'} ${slide.number ?? ''}${slide.duplicateOf ? `, duplicate of slide ${slide.duplicateOfNumber}` : ''}, ${formatTime(slide.start)} to ${formatTime(slide.end)}`}
         >
           <button
             type="button"
@@ -85,10 +85,16 @@ export const SlideCard = memo(
                   <Copy className="size-3" /> Duplicate of #{slide.duplicateOfNumber}
                 </span>
               )}
-              {slide.motion && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] text-white backdrop-blur">
-                  <Move3d className="size-3" /> In motion
+              {slide.video ? (
+                <span className="inline-flex items-center gap-1 rounded-md bg-sky-500/90 px-1.5 py-0.5 text-[11px] font-medium text-white">
+                  <Film className="size-3" /> Clip · {formatDuration(slide.duration)}
                 </span>
+              ) : (
+                slide.motion && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] text-white backdrop-blur">
+                    <Move3d className="size-3" /> In motion
+                  </span>
+                )
               )}
               {slide.manual && (
                 <span className="inline-flex items-center gap-1 rounded-md bg-accent px-1.5 py-0.5 text-[11px] font-medium text-accent-fg">
@@ -146,7 +152,7 @@ export const SlideCard = memo(
                 </Tooltip>
               )}
               {[
-                { label: 'Download', icon: Download, run: onDownload },
+                { label: slide.video ? 'Download clip' : 'Download', icon: Download, run: onDownload },
                 { label: 'Copy image', icon: Clipboard, run: onCopy },
                 { label: 'Remove', icon: Trash2, run: onDelete },
               ].map((a) => (

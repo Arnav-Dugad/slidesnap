@@ -2,15 +2,77 @@ import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion'
 import { ChevronLeft, ChevronRight, Clipboard, Download, Locate, Minus, Plus, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { copySlide, downloadSingle } from '../../export/actions'
+import { copySlide, downloadSlide } from '../../export/actions'
 import { useApp, type Slide } from '../../store/app'
-import { useExportSettings } from '../../store/exportSettings'
 import { toast, useUi } from '../../store/ui'
 import { formatDuration, formatTime } from '../../lib/format'
 import { IconButton } from '../ui/IconButton'
 import { Button } from '../ui/Button'
 
 const MAX_ZOOM = 8
+
+/**
+ * Plays a clip's stretch of the source video on a loop, cropped like its still
+ * (CSS object-view-box where supported; elsewhere the whole frame shows).
+ */
+function ClipPlayer({ slide, file }: { slide: Slide; file: File }) {
+  const ref = useRef<HTMLVideoElement>(null)
+  const [url, setUrl] = useState<string | null>(null)
+  const [[vw, vh], setSize] = useState([0, 0])
+  useEffect(() => {
+    const u = URL.createObjectURL(file)
+    setUrl(u)
+    return () => URL.revokeObjectURL(u)
+  }, [file])
+  useEffect(() => {
+    const v = ref.current
+    if (!v || !url) return
+    const start = slide.start + 0.02
+    const end = slide.end - 0.06
+    let handle = 0
+    let stop = false
+    const check = (now?: number, meta?: VideoFrameCallbackMetadata) => {
+      if (stop) return
+      const t = meta?.mediaTime ?? v.currentTime
+      if (t >= end || t < start - 0.5) v.currentTime = start
+      handle = 'requestVideoFrameCallback' in v ? v.requestVideoFrameCallback(check) : window.setTimeout(check, 50)
+      void now
+    }
+    const begin = () => {
+      v.currentTime = start
+      void v.play().catch(() => {})
+      check()
+    }
+    if (v.readyState >= 1) begin()
+    else v.addEventListener('loadedmetadata', begin, { once: true })
+    return () => {
+      stop = true
+      if ('cancelVideoFrameCallback' in v) v.cancelVideoFrameCallback(handle)
+      else clearTimeout(handle)
+      v.removeEventListener('loadedmetadata', begin)
+    }
+  }, [url, slide.start, slide.end])
+  const info = slide.image
+  const c = info?.crop
+  const style: React.CSSProperties & { objectViewBox?: string } = {
+    aspectRatio: info ? `${info.width} / ${info.height}` : undefined,
+    width: info?.width,
+    height: 'auto',
+  }
+  if (c && vw) style.objectViewBox = `inset(${c.y}px ${vw - c.x - c.w}px ${vh - c.y - c.h}px ${c.x}px)`
+  return (
+    <video
+      ref={ref}
+      src={url ?? undefined}
+      controls
+      playsInline
+      onLoadedMetadata={(e) => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])}
+      className="max-h-[calc(100dvh-180px)] max-w-full rounded-lg bg-black object-contain shadow-2xl"
+      style={style}
+      aria-label={`Clip ${slide.number ?? ''}, ${formatDuration(slide.duration)}`}
+    />
+  )
+}
 
 export function Lightbox({ slides }: { slides: Slide[] }) {
   const id = useUi((s) => s.lightbox)
@@ -24,8 +86,8 @@ export function Lightbox({ slides }: { slides: Slide[] }) {
 }
 
 function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: number; slides: Slide[]; onClose: () => void; onGo: (i: number) => void }) {
-  const meta = useApp((s) => s.meta)
   const removeSlides = useApp((s) => s.removeSlides)
+  const file = useApp((s) => s.file)
   const restoreSlides = useApp((s) => s.restoreSlides)
   const jumpTo = useUi((s) => s.jumpTo)
   const stage = useRef<HTMLDivElement>(null)
@@ -157,6 +219,8 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
           zoomTo(zoom > 1 ? 1 : 2.5, cx, cy)
         }}
         onPointerDown={(e) => {
+          // Leave the video's own controls alone.
+          if ((e.target as HTMLElement).tagName === 'VIDEO') return
           ;(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId)
           pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
           if (pointers.current.size === 2) {
@@ -188,7 +252,9 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
         onPointerCancel={(e) => pointers.current.delete(e.pointerId)}
       >
         <div className="absolute inset-0 flex items-center justify-center p-3 sm:p-10">
-          {info ? (
+          {info && slide.video && file ? (
+            <ClipPlayer slide={slide} file={file} />
+          ) : info ? (
             <motion.div style={{ scale, x, y }} className="relative flex max-h-full max-w-full cursor-grab items-center justify-center active:cursor-grabbing">
               <motion.img
                 layoutId={`slide-img-${slide.id}`}
@@ -272,7 +338,7 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
           <Button size="sm" icon={<Clipboard />} onClick={() => void copySlide(slide)}>
             Copy
           </Button>
-          <Button size="sm" icon={<Download />} onClick={() => void downloadSingle(slide, meta?.name ?? 'video', useExportSettings.getState())}>
+          <Button size="sm" icon={<Download />} onClick={() => void downloadSlide(slide)}>
             Download
           </Button>
           <Button

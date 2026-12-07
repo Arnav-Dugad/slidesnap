@@ -24,6 +24,8 @@ export interface Slide {
   t: number
   confidence: number
   motion: boolean
+  /** A video clip playing in the slideshow (exported as a video file). */
+  video: boolean
   manual: boolean
   duplicateOf: string | null
   duplicateOfNumber: number | null
@@ -529,6 +531,7 @@ export function selectSlides(s: Pick<AppState, 'runs' | 'images' | 'manual' | 'r
       t: img?.t ?? r.repT,
       confidence: r.confidence,
       motion: r.motion,
+      video: !!r.video,
       manual: false,
       duplicateOf: r.duplicateOf !== null ? s.runs[r.duplicateOf].key : null,
       duplicateOfNumber: null,
@@ -545,6 +548,7 @@ export function selectSlides(s: Pick<AppState, 'runs' | 'images' | 'manual' | 'r
     t: m.t,
     confidence: 1,
     motion: false,
+    video: false,
     manual: true,
     duplicateOf: null,
     duplicateOfNumber: null,

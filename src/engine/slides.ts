@@ -5,7 +5,7 @@ import { boxIoU, type Box } from './content'
 import { diffParts, frameDiff } from './diff'
 import { dHash, hamming, pHash, type Hash64 } from './hash'
 import { CONTENT_H, CONTENT_W, isBlank, type Signature } from './signature'
-import { segment, type Run, type SegmentParams, type Segmentation } from './segment'
+import { segment, tagClips, type Run, type SegmentParams, type Segmentation } from './segment'
 
 export interface RunInfo {
   /** Stable id for caching grabbed images: depends only on the run's extent. */
@@ -24,8 +24,10 @@ export interface RunInfo {
   dhash: Hash64
   phash: Hash64
   confidence: number
-  /** Steady non-zero motion within the run (e.g. Ken Burns). */
+  /** Steady non-zero motion within the run (e.g. Ken Burns, or a video clip). */
   motion: boolean
+  /** A video clip playing in the slideshow, not a still picture. */
+  video: boolean
   /**
    * Index (into the runs array) of the slide this repeats. Usually an earlier
    * one; when the same content appears in several framings (e.g. in a window,
@@ -98,7 +100,8 @@ export function deriveRuns(sigs: Signature[], runs: Run[], seg: Pick<Segmentatio
     ds.sort((a, b) => a - b)
     const medD = ds.length ? ds[ds.length >> 1] : 0
     // Motion: the picture keeps drifting across the run (not just noise).
-    const motion = ds.length >= 3 && medD > noise * 0.25 && frameDiff(sigs[r.startIdx + 1], sigs[r.endIdx - 1]) > Math.max(0.06, T * 0.6)
+    const video = !!r.clip
+    const motion = video || (ds.length >= 3 && medD > noise * 0.25 && frameDiff(sigs[r.startIdx + 1], sigs[r.endIdx - 1]) > Math.max(0.06, T * 0.6))
     const cands = pickCandidates(sigs, r, motion)
     const repIdx = cands[0]
 
@@ -144,6 +147,7 @@ export function deriveRuns(sigs: Signature[], runs: Run[], seg: Pick<Segmentatio
       phash: pHash(rep.gray),
       confidence,
       motion,
+      video,
       duplicateOf: null,
     }
   })
@@ -282,7 +286,7 @@ export function markDuplicates(sigs: Signature[], infos: RunInfo[], threshold: n
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])))
   for (let i = 0; i < infos.length; i++)
     for (let j = 0; j < i; j++) {
-      if (find(i) === find(j)) continue
+      if (find(i) === find(j) || infos[i].video || infos[j].video) continue
       const same = isDuplicatePair(sigs[infos[i].repIdx], [infos[i].dhash, infos[i].phash], sigs[infos[j].repIdx], [infos[j].dhash, infos[j].phash], threshold)
       if (same || (contentMode && isSameContent(infos[i], infos[j]))) parent[find(i)] = find(j)
     }
@@ -319,7 +323,7 @@ export function analyzeRuns(sigs: Signature[], runs: Run[], params: SegmentParam
     .map((r) => ({ startIdx: Math.max(0, r.startIdx), endIdx: Math.min(sigs.length - 1, r.endIdx) }))
     .filter((r) => r.endIdx >= r.startIdx)
     .sort((a, b) => a.startIdx - b.startIdx)
-  const derived = deriveRuns(sigs, clean, seg, duration)
+  const derived = deriveRuns(sigs, tagClips(clean, seg.clips), seg, duration)
   return {
     threshold: seg.threshold,
     noise: seg.noise,

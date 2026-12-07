@@ -18,7 +18,7 @@ interface Truth {
   slides: number
   unique: number
   duration: number
-  truth: Array<{ slide: number; start: number; end: number }>
+  truth: Array<{ slide: number; start: number; end: number; video?: boolean }>
   notes?: string
 }
 
@@ -63,12 +63,16 @@ for (const v of manifest) {
     const a = analyze(sigs, { sensitivity: p.value }, v.duration)
     const unique = a.runs.filter((r) => r.duplicateOf === null).length
     // Each true slide's midpoint must fall inside exactly one detected run.
-    const covered = v.truth.filter((t) => a.runs.some((r) => r.start <= (t.start + t.end) / 2 && r.end >= (t.start + t.end) / 2)).length
-    const ok = a.runs.length === v.slides && unique === v.unique && covered === v.slides
+    const at = (t: { start: number; end: number }) => a.runs.find((r) => r.start <= (t.start + t.end) / 2 && r.end >= (t.start + t.end) / 2)
+    const covered = v.truth.filter((t) => at(t)).length
+    // Video clips must come out as clips, photos as photos.
+    const kinds = v.truth.filter((t) => at(t) && at(t)!.video === !!t.video).length
+    const clips = a.runs.filter((r) => r.video).length
+    const ok = a.runs.length === v.slides && unique === v.unique && covered === v.slides && kinds === v.slides
     // "Hard cuts only" may legitimately merge near-identical template slides.
     const required = key === 'balanced' || (key !== 'hard' && !v.file.includes('template'))
     if (!ok && required) failures++
-    results.push(`${key.padEnd(10)} ${ok ? '✓' : required ? '✗' : '~'} ${a.runs.length}/${v.slides} runs, ${unique}/${v.unique} unique, T=${a.threshold.toFixed(3)}${a.contentMode ? ', content mode' : ''}`)
+    results.push(`${key.padEnd(10)} ${ok ? '✓' : required ? '✗' : '~'} ${a.runs.length}/${v.slides} runs, ${unique}/${v.unique} unique, T=${a.threshold.toFixed(3)}${clips ? `, ${clips} video clips` : ''}${a.contentMode ? ', content mode' : ''}`)
   }
   rows.push(`${v.file}  (${sigs.length} samples)\n  ${results.join('\n  ')}`)
   console.log(rows[rows.length - 1])

@@ -13,9 +13,8 @@ import { CSS } from '@dnd-kit/utilities'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ImageOff } from 'lucide-react'
 import { useRef } from 'react'
-import { copySlide, downloadSingle } from '../../export/actions'
+import { copySlide, downloadSlide } from '../../export/actions'
 import { useApp, type Slide } from '../../store/app'
-import { useExportSettings } from '../../store/exportSettings'
 import { toast, useUi } from '../../store/ui'
 import { SlideCard } from './SlideCard'
 
@@ -25,7 +24,6 @@ function Sortable(props: { slide: Slide; index: number; selected: boolean; selec
   // Pointer/touch drag anywhere on the card; keyboard reordering only from the
   // grip button, so the card itself isn't a button wrapping other buttons.
   const { onKeyDown, ...pointer } = (listeners ?? {}) as Record<string, (e: unknown) => void>
-  const meta = useApp((s) => s.meta)
   const removeSlides = useApp((s) => s.removeSlides)
   const restoreSlides = useApp((s) => s.restoreSlides)
   const setLightbox = useUi((s) => s.setLightbox)
@@ -42,7 +40,7 @@ function Sortable(props: { slide: Slide; index: number; selected: boolean; selec
       handleProps={{ ...attributes, onKeyDown, ref: setActivatorNodeRef }}
       onOpen={() => setLightbox(slide.id)}
       onToggle={(e) => props.onToggle(slide.id, e)}
-      onDownload={() => void downloadSingle(slide, meta?.name ?? 'video', useExportSettings.getState())}
+      onDownload={() => void downloadSlide(slide)}
       onCopy={() => void copySlide(slide)}
       onDelete={() => {
         removeSlides([slide.id])

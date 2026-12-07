@@ -127,7 +127,8 @@ export function noisy(f: Uint8ClampedArray, amp: number, seed: number): Uint8Cla
 }
 
 export type Step =
-  | { kind: 'hold'; slide: number; sec: number; kenBurns?: boolean }
+  | { kind: 'hold'; slide: number; sec: number; kenBurns?: boolean; /** Ken Burns speed (1 = gentle). */ pan?: number }
+  | { kind: 'clip'; scene: number; sec: number; tripod?: boolean }
   | { kind: 'cut' }
   | { kind: 'crossfade'; sec: number }
   | { kind: 'fadeBlack'; sec: number; holdSec?: number }
@@ -147,11 +148,30 @@ export function buildVideo(steps: Step[], fps = 5, noiseAmp = 4): Signature[] {
   // Ken Burns at a realistic pace: ~3% zoom and a slow pan per second.
   const holdFrame = (s: Extract<Step, { kind: 'hold' }>, u: number) => {
     if (s.kenBurns) {
-      const sec = u * s.sec
+      const sec = u * s.sec * (s.pan ?? 1)
       return render(art(s.slide), 1.05 + 0.03 * sec, Math.min(1, 0.3 + 0.04 * sec), 0.5)
     }
     if (!still.has(s.slide)) still.set(s.slide, render(art(s.slide), 1.0))
     return still.get(s.slide)!
+  }
+
+  // A home video: the camera pans with handheld jitter (or stays on a tripod),
+  // a person walks through, and the sensor adds noise.
+  const clipFrame = (s: Extract<Step, { kind: 'clip' }>, k: number, n: number) => {
+    const u = n > 1 ? k / (n - 1) : 0
+    const t = k / fps
+    const jx = s.tripod ? 0 : 0.03 * Math.sin(t * 7.3)
+    const jy = s.tripod ? 0 : 0.03 * Math.sin(t * 6.1 + 2)
+    const f = render(art(s.scene), 1.6, s.tripod ? 0.4 : Math.min(1, Math.max(0, 0.2 + 0.6 * u + jx)), 0.5 + jy)
+    const px = W * (0.15 + 0.7 * u)
+    const py = H * 0.6 + 4 * Math.abs(Math.sin(t * 8))
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++) {
+        const dx = (x - px) / (W * 0.07)
+        const dy = (y - py) / (H * 0.25)
+        if (dx * dx + dy * dy < 1) f.set([215, 160, 120], (y * W + x) * 4)
+      }
+    return noisy(f, 10, 1000 + k * 31 + s.scene)
   }
 
   const frames: Uint8ClampedArray[] = []
@@ -161,6 +181,9 @@ export function buildVideo(steps: Step[], fps = 5, noiseAmp = 4): Signature[] {
     if (st.kind === 'hold') {
       const n = Math.max(1, Math.round(st.sec * fps))
       for (let k = 0; k < n; k++) frames.push(holdFrame(st, n > 1 ? k / (n - 1) : 0.5))
+    } else if (st.kind === 'clip') {
+      const n = Math.max(1, Math.round(st.sec * fps))
+      for (let k = 0; k < n; k++) frames.push(clipFrame(st, k, n))
     } else if (st.kind !== 'cut') {
       const prev = steps[i - 1] as Extract<Step, { kind: 'hold' }>
       const next = steps[i + 1] as Extract<Step, { kind: 'hold' }>
@@ -185,5 +208,5 @@ export function buildVideo(steps: Step[], fps = 5, noiseAmp = 4): Signature[] {
 }
 
 export function slideCount(steps: Step[]): number {
-  return steps.filter((s) => s.kind === 'hold').length
+  return steps.filter((s) => s.kind === 'hold' || s.kind === 'clip').length
 }
