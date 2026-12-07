@@ -9,10 +9,15 @@ export interface NameContext {
   t: number
   width: number
   height: number
+  /** AI title and date taken ('' when unknown). */
+  title?: string
+  taken?: string
 }
 
 export const DEFAULT_TEMPLATE = '{name}_{index}_{timestamp}'
-export const TOKENS = ['{name}', '{index}', '{timestamp}', '{start}', '{end}', '{width}', '{height}', '{date}'] as const
+export const TOKENS = ['{name}', '{index}', '{timestamp}', '{start}', '{end}', '{width}', '{height}', '{date}', '{taken}', '{title}'] as const
+/** A good template once photos have AI titles and dates. */
+export const PHOTO_TEMPLATE = '{taken}_{title}_{index}'
 
 const ILLEGAL = /[<>:"/\\|?*\u0000-\u001f]/g
 
@@ -32,8 +37,15 @@ export function expandTemplate(template: string, ctx: NameContext): string {
     width: String(ctx.width),
     height: String(ctx.height),
     date: new Date().toISOString().slice(0, 10),
+    taken: ctx.taken ?? '',
+    title: (ctx.title ?? '').replace(/\s+/g, ' ').trim(),
   }
-  return sanitize((template || DEFAULT_TEMPLATE).replace(/\{(\w+)\}/g, (m, k: string) => map[k] ?? m))
+  const out = (template || DEFAULT_TEMPLATE)
+    .replace(/\{(\w+)\}/g, (m, k: string) => map[k] ?? m)
+    // An empty token must not leave "__" or a leading "_" behind.
+    .replace(/([_-])[_\s-]*[_-]/g, '$1')
+    .replace(/^[_\s-]+|[_\s-]+$/g, '')
+  return sanitize(out)
 }
 
 /** Make names unique within one export (a template without {index} could collide). */

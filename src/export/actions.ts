@@ -1,6 +1,10 @@
 import type { Slide } from '../store/app'
 import { toast } from '../store/ui'
+import { insightDate, type Insight } from '../ai/insight'
+import { useAi } from '../store/ai'
+import { formatTime } from '../lib/format'
 import { exportClip } from './clips'
+import { withExif, type PhotoMeta } from './exif'
 import { EXT, encodeImage, type EncodeOptions } from './encode'
 import { expandTemplate, uniqueNames } from './filename'
 import { makePdf } from './pdf'
@@ -32,6 +36,22 @@ export interface ExportSettings extends EncodeOptions {
   template: string
   /** Video clips: export the clip itself, or one still frame like a photo. */
   clips: 'video' | 'still'
+  /** Also write AI-estimated years as the date taken (not just date stamps and dates set by hand). */
+  estimatedDates: boolean
+}
+
+const insightOf = (slide: Slide): Insight | undefined => useAi.getState().insights[slide.id]
+
+/** Is this AI date reliable enough to write as the date taken? */
+export function trustedDate(i: Insight | undefined, s: Pick<ExportSettings, 'estimatedDates'>): boolean {
+  if (!i?.year) return false
+  return i.date_source === 'stamp' || i.date_reasoning === 'Set by hand.' || s.estimatedDates
+}
+
+/** EXIF fields for a photo from its AI description. */
+function photoMeta(i: Insight | undefined, s: ExportSettings): PhotoMeta {
+  if (!i) return {}
+  return { date: trustedDate(i, s) ? { year: i.year, month: i.month, day: i.day } : null, title: i.title, description: i.caption, tags: i.tags }
 }
 
 /** File names without extension. */
@@ -47,6 +67,8 @@ function baseNames(slides: Slide[], videoName: string, s: ExportSettings) {
         t: sl.t,
         width: sl.image?.width ?? 0,
         height: sl.image?.height ?? 0,
+        title: insightOf(sl)?.title,
+        taken: insightDate(insightOf(sl)),
       }),
     ),
   )
@@ -62,7 +84,9 @@ async function render(slide: Slide, base: string, s: ExportSettings, file: File 
     const clip = await exportClip(file!, slide.start, slide.end, c, onProgress)
     return { name: `${base}.${clip.ext}`, blob: clip.blob }
   }
-  const blob = await encodeImage(slide.image!.blob, s)
+  let blob = await encodeImage(slide.image!.blob, s)
+  // Dates, titles and tags travel inside JPEGs (photo libraries read them).
+  if (s.format === 'jpeg') blob = await withExif(blob, photoMeta(insightOf(slide), s))
   onProgress?.(1)
   return { name: `${base}.${EXT[s.format]}`, blob }
 }
@@ -110,8 +134,42 @@ export async function downloadZip(slides: Slide[], videoName: string, s: ExportS
   const ready = slides.filter((x) => x.image)
   const files: Array<{ name: string; blob: Blob }> = []
   for await (const f of renderAll(ready, videoName, s, file, (p) => onProgress(p * 0.9))) files.push(f)
+  files.push(...descriptionFiles(ready, files.map((f) => f.name)))
   const zip = await makeZip(files, (d) => onProgress(0.9 + 0.1 * (d / files.length)))
   saveBlob(zip, `${videoName.replace(/\.[^.]+$/, '')}_slides.zip`)
+}
+
+/** photos.csv and photos.json with the AI descriptions (when there are any). */
+function descriptionFiles(slides: Slide[], names: string[]): Array<{ name: string; blob: Blob }> {
+  const rows = slides.map((sl, i) => ({ sl, name: names[i], ai: insightOf(sl) })).filter((r) => r.ai)
+  if (!rows.length) return []
+  const json = rows.map(({ sl, name, ai }) => ({
+    file: name,
+    kind: sl.video ? 'video' : 'photo',
+    title: ai!.title,
+    caption: ai!.caption,
+    date: insightDate(ai) || null,
+    date_source: ai!.date_reasoning === 'Set by hand.' ? 'manual' : ai!.date_source,
+    date_stamp: ai!.date_text || null,
+    date_confidence: ai!.date_confidence,
+    people: ai!.people,
+    setting: ai!.setting,
+    occasion: ai!.occasion || null,
+    tags: ai!.tags,
+    in_video: `${formatTime(sl.start, true)}-${formatTime(sl.end, true)}`,
+    model: ai!.model,
+  }))
+  const cell = (v: unknown) => {
+    const t = Array.isArray(v) ? v.join('; ') : v == null ? '' : String(v)
+    return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t
+  }
+  const cols = Object.keys(json[0]) as Array<keyof (typeof json)[0]>
+  const csv = [cols.join(','), ...json.map((r) => cols.map((c) => cell(r[c])).join(','))].join('\r\n')
+  return [
+    // A BOM so Excel reads the UTF-8 captions correctly.
+    { name: 'photos.csv', blob: new Blob([String.fromCharCode(0xfeff) + csv], { type: 'text/csv' }) },
+    { name: 'photos.json', blob: new Blob([JSON.stringify(json, null, 2)], { type: 'application/json' }) },
+  ]
 }
 
 export async function downloadFiles(slides: Slide[], videoName: string, s: ExportSettings, file: File | null, onProgress: (f: number) => void) {

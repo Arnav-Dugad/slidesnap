@@ -20,6 +20,7 @@ const ResultsView = lazy(() => loadResults().then((m) => ({ default: m.ResultsVi
 const ExportDialog = lazy(() => import('./components/export/ExportDialog').then((m) => ({ default: m.ExportDialog })))
 const HistoryDialog = lazy(() => import('./components/history/HistoryDialog').then((m) => ({ default: m.HistoryDialog })))
 const ShortcutsDialog = lazy(() => import('./components/ShortcutsDialog').then((m) => ({ default: m.ShortcutsDialog })))
+const AiDialog = lazy(() => import('./components/ai/AiDialog').then((m) => ({ default: m.AiDialog })))
 
 export function App() {
   const stage = useApp((s) => s.stage)
@@ -33,6 +34,7 @@ export function App() {
   const exportOpen = useUi((s) => s.exportOpen)
   const historyOpen = useUi((s) => s.historyOpen)
   const shortcutsOpen = useUi((s) => s.shortcutsOpen)
+  const aiOpen = useUi((s) => s.aiOpen)
 
   return (
     <LayoutGroup>
@@ -70,6 +72,7 @@ export function App() {
         <Lazy when={exportOpen}>{() => <ExportDialog />}</Lazy>
         <Lazy when={historyOpen}>{() => <HistoryDialog />}</Lazy>
         <Lazy when={shortcutsOpen}>{() => <ShortcutsDialog />}</Lazy>
+        <Lazy when={aiOpen}>{() => <AiDialog />}</Lazy>
       </Suspense>
       <Toaster />
       <Announcer />

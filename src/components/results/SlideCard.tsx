@@ -1,5 +1,7 @@
 import { motion } from 'framer-motion'
-import { Check, Clipboard, Copy, Download, Expand, Film, GripVertical, Hand, Move3d, Trash2 } from 'lucide-react'
+import { AlertCircle, CalendarCheck, CalendarClock, Check, Clipboard, Copy, Download, Expand, Film, GripVertical, Hand, Loader2, Move3d, Trash2 } from 'lucide-react'
+import { insightDate } from '../../ai/insight'
+import { useAi } from '../../store/ai'
 import { forwardRef, memo, type CSSProperties, type HTMLAttributes } from 'react'
 import type { Slide } from '../../store/app'
 import { formatDuration, formatTime } from '../../lib/format'
@@ -28,6 +30,10 @@ export const SlideCard = memo(
     ref,
   ) {
     const img = slide.image
+    const insight = useAi((s) => s.insights[slide.id])
+    const aiStatus = useAi((s) => s.status[slide.id])
+    const aiError = useAi((s) => s.errors[slide.id])
+    const date = insightDate(insight)
     const aspect = img ? `${img.width} / ${img.height}` : '16 / 9'
     const low = slide.confidence < 0.6 && !slide.manual
     return (
@@ -122,8 +128,36 @@ export const SlideCard = memo(
             <Check className="size-3.5" strokeWidth={3} />
           </button>
 
+          {(aiStatus === 'running' || aiStatus === 'queued') && (
+            <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px] text-white backdrop-blur" role="status">
+              <Loader2 className={cn('size-3', aiStatus === 'running' && 'animate-spin')} /> {aiStatus === 'running' ? 'Describing' : 'Queued'}
+            </span>
+          )}
+          {aiStatus === 'error' && (
+            <Tooltip label={aiError ?? 'AI description failed'}>
+              <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-danger/90 px-1.5 py-0.5 text-[11px] text-white" tabIndex={0}>
+                <AlertCircle className="size-3" /> AI failed
+              </span>
+            </Tooltip>
+          )}
           <footer className="flex items-center gap-2 px-3 py-2.5">
             <div className="min-w-0 flex-1">
+              {insight && (
+                <>
+                  <p className="truncate text-[13px] font-medium" title={insight.caption}>
+                    {insight.title}
+                  </p>
+                  {date && (
+                    <p
+                      className="mb-0.5 flex items-center gap-1 whitespace-nowrap text-[11px] text-accent-ink"
+                      title={insight.date_source === 'stamp' ? `From the date stamp “${insight.date_text}”` : insight.date_reasoning}
+                    >
+                      {insight.date_source === 'stamp' ? <CalendarCheck className="size-3 shrink-0" aria-label="From the date stamp" /> : <CalendarClock className="size-3 shrink-0" aria-label="Estimated" />}
+                      <span className="truncate font-mono tabular">{insight.date_source === 'estimate' ? `≈ ${date}` : date}</span>
+                    </p>
+                  )}
+                </>
+              )}
               <p className="truncate font-mono text-[12px] tabular">
                 {formatTime(slide.start, true)}
                 {!slide.manual && <span className="text-subtle"> → {formatTime(slide.end, true)}</span>}

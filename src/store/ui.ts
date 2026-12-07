@@ -30,6 +30,8 @@ interface UiState {
   setLightbox: (id: string | null) => void
   exportOpen: boolean
   setExportOpen: (v: boolean) => void
+  aiOpen: boolean
+  setAiOpen: (v: boolean) => void
   /** Polite screen-reader announcement. */
   announcement: string
   announce: (msg: string) => void
@@ -68,6 +70,8 @@ export const useUi = create<UiState>((set, get) => ({
   setLightbox: (id) => set({ lightbox: id }),
   exportOpen: false,
   setExportOpen: (v) => set({ exportOpen: v }),
+  aiOpen: false,
+  setAiOpen: (v) => set({ aiOpen: v }),
   announcement: '',
   announce: (msg) => set({ announcement: msg }),
 }))

@@ -1,5 +1,7 @@
 import { AnimatePresence, motion, useMotionValue, animate } from 'framer-motion'
-import { ChevronLeft, ChevronRight, Clipboard, Download, Locate, Minus, Plus, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Clipboard, Download, Locate, Minus, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { insightDate } from '../../ai/insight'
+import { useAi } from '../../store/ai'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { copySlide, downloadSlide } from '../../export/actions'
@@ -10,6 +12,59 @@ import { IconButton } from '../ui/IconButton'
 import { Button } from '../ui/Button'
 
 const MAX_ZOOM = 8
+
+/** AI title, caption, date and tags, with the title and date editable (models misread stamps). */
+function InsightPanel({ id }: { id: string }) {
+  const insight = useAi((s) => s.insights[id])
+  const edit = useAi((s) => s.edit)
+  const [date, setDate] = useState('')
+  useEffect(() => setDate(insightDate(insight)), [insight])
+  if (!insight) return null
+  const commitDate = () => {
+    const m = /^\s*(\d{4})(?:[-/.](\d{1,2}))?(?:[-/.](\d{1,2}))?\s*$/.exec(date)
+    if (!date.trim()) edit(id, { year: 0, month: 0, day: 0, date_source: 'unknown' })
+    else if (m) edit(id, { year: +m[1], month: +(m[2] ?? 0), day: +(m[3] ?? 0), date_confidence: 'high', date_reasoning: 'Set by hand.' })
+    else setDate(insightDate(insight))
+  }
+  const source = insight.edited && insight.date_reasoning === 'Set by hand.' ? 'set by hand' : insight.date_source === 'stamp' ? `date stamp “${insight.date_text}”` : insight.date_source === 'estimate' ? `estimated (${insight.date_confidence} confidence)` : 'no date'
+  return (
+    <div className="flex flex-col gap-1.5 border-t border-white/10 px-4 py-3 text-white sm:px-6">
+      <div className="flex items-center gap-2">
+        <Sparkles className="size-4 shrink-0 text-white/50" aria-hidden />
+        <input
+          value={insight.title}
+          onChange={(e) => edit(id, { title: e.target.value })}
+          aria-label="Photo title"
+          className="min-w-0 flex-1 rounded bg-transparent px-1 text-base font-semibold outline-none hover:bg-white/5 focus-visible:bg-white/10"
+        />
+      </div>
+      <p className="text-sm leading-relaxed text-white/75">{insight.caption}</p>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-white/60">
+        <label className="inline-flex items-center gap-1.5">
+          Date
+          <input
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            onBlur={commitDate}
+            onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+            placeholder="YYYY-MM-DD"
+            aria-label="Date taken (year, year-month or full date)"
+            className="w-28 rounded bg-white/10 px-1.5 py-0.5 font-mono text-white outline-none focus-visible:ring-1 focus-visible:ring-white/40"
+          />
+        </label>
+        <span title={insight.date_reasoning}>{source}</span>
+        {insight.people > 0 && <span>{insight.people} {insight.people === 1 ? 'person' : 'people'}</span>}
+        <span className="flex flex-wrap gap-1">
+          {insight.tags.map((t) => (
+            <span key={t} className="rounded-md bg-white/10 px-1.5 py-0.5">
+              {t}
+            </span>
+          ))}
+        </span>
+      </div>
+    </div>
+  )
+}
 
 /**
  * Plays a clip's stretch of the source video on a loop, cropped like its still
@@ -67,7 +122,7 @@ function ClipPlayer({ slide, file }: { slide: Slide; file: File }) {
       controls
       playsInline
       onLoadedMetadata={(e) => setSize([e.currentTarget.videoWidth, e.currentTarget.videoHeight])}
-      className="max-h-[calc(100dvh-180px)] max-w-full rounded-lg bg-black object-contain shadow-2xl"
+      className="max-h-[calc(100dvh-var(--chrome))] max-w-full rounded-lg bg-black object-contain shadow-2xl"
       style={style}
       aria-label={`Clip ${slide.number ?? ''}, ${formatDuration(slide.duration)}`}
     />
@@ -88,6 +143,7 @@ export function Lightbox({ slides }: { slides: Slide[] }) {
 function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: number; slides: Slide[]; onClose: () => void; onGo: (i: number) => void }) {
   const removeSlides = useApp((s) => s.removeSlides)
   const file = useApp((s) => s.file)
+  const hasInsight = useAi((s) => !!s.insights[slide.id])
   const restoreSlides = useApp((s) => s.restoreSlides)
   const jumpTo = useUi((s) => s.jumpTo)
   const stage = useRef<HTMLDivElement>(null)
@@ -141,9 +197,13 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
   const prev = () => index > 0 && onGo(index - 1)
   const next = () => index < slides.length - 1 && onGo(index + 1)
 
+  // Focus Close once, when the viewer opens (not on every render: that would
+  // pull focus out of the title/date fields while typing).
+  useEffect(() => closeBtn.current?.focus(), [])
   useEffect(() => {
-    closeBtn.current?.focus()
     const onKey = (e: KeyboardEvent) => {
+      // Typing in the title/date fields must not navigate or zoom.
+      if ((e.target as HTMLElement)?.closest?.('input, textarea, select') && e.key !== 'Escape') return
       if (e.key === 'Escape') {
         e.stopPropagation()
         onClose()
@@ -183,8 +243,11 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
   })
 
   const info = slide.image
+  // Space taken by the header, footer and (when there is one) the AI panel.
+  const chrome = hasInsight ? 300 : 180
   return (
     <motion.div
+      style={{ '--chrome': `${chrome}px` } as React.CSSProperties}
       className="fixed inset-0 z-[120] flex flex-col bg-black/85 backdrop-blur-xl"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
@@ -260,7 +323,7 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
                 layoutId={`slide-img-${slide.id}`}
                 src={info.thumbUrl}
                 alt={`Slide ${slide.number ?? ''} at ${formatTime(slide.t)}`}
-                className="max-h-[calc(100dvh-180px)] max-w-full rounded-lg object-contain shadow-2xl"
+                className="max-h-[calc(100dvh-var(--chrome))] max-w-full rounded-lg object-contain shadow-2xl"
                 style={{ aspectRatio: `${info.width} / ${info.height}`, width: info.width, height: 'auto' }}
                 draggable={false}
               />
@@ -292,6 +355,7 @@ function Viewer({ slide, index, slides, onClose, onGo }: { slide: Slide; index: 
         )}
       </div>
 
+      <InsightPanel id={slide.id} />
       <motion.footer
         initial={{ y: 20, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}

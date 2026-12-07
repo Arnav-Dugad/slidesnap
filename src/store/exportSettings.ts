@@ -3,7 +3,8 @@ import type { ExportSettings } from '../export/actions'
 import { DEFAULT_TEMPLATE } from '../export/filename'
 
 const KEY = 'slidesnap:export'
-const defaults: ExportSettings = { format: 'png', quality: 0.92, maxWidth: 0, template: DEFAULT_TEMPLATE, clips: 'video' }
+// Photos: JPEG at high quality is visually lossless and a fraction of a PNG's size.
+const defaults: ExportSettings = { format: 'jpeg', quality: 0.95, maxWidth: 0, template: DEFAULT_TEMPLATE, clips: 'video', estimatedDates: false }
 
 function load(): ExportSettings {
   try {

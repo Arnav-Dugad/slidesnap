@@ -78,7 +78,7 @@ export function useShortcuts(openPicker: () => void) {
       const ui = useUi.getState()
       // A modal or the viewer owns the keyboard while open (store state, so a
       // dialog still animating out doesn't swallow the next key).
-      if (ui.exportOpen || ui.historyOpen || ui.shortcutsOpen || ui.lightbox) return
+      if (ui.exportOpen || ui.historyOpen || ui.shortcutsOpen || ui.aiOpen || ui.lightbox) return
       const app = useApp.getState()
       const results = app.stage === 'results'
       const k = e.key

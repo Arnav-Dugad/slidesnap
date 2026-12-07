@@ -1,12 +1,15 @@
 import { motion } from 'framer-motion'
-import { Archive, Check, Cpu, FileText, Files, Film, Loader2, RotateCcw } from 'lucide-react'
+import { Archive, CalendarCheck, Check, Cpu, FileText, Files, Film, Loader2, RotateCcw, Sparkles } from 'lucide-react'
+import { insightDate } from '../../ai/insight'
+import { useAi } from '../../store/ai'
+import { Switch } from '../ui/Switch'
 import { useEffect, useMemo, useState } from 'react'
 import { useSlides } from '../../hooks/useSlides'
 import { useApp } from '../../store/app'
 import { toast, useUi } from '../../store/ui'
 import { useExportSettings } from '../../store/exportSettings'
 import { canEncodeWebp, EXT, type ImageFormat } from '../../export/encode'
-import { DEFAULT_TEMPLATE, TOKENS, expandTemplate } from '../../export/filename'
+import { DEFAULT_TEMPLATE, PHOTO_TEMPLATE, TOKENS, expandTemplate } from '../../export/filename'
 import { asClip, downloadFiles, downloadPdf, downloadZip } from '../../export/actions'
 import { cn } from '../../lib/cn'
 import { isWindows, onIntegratedIntel } from '../../lib/gpu'
@@ -39,6 +42,7 @@ export function ExportDialog() {
   const meta = useApp((s) => s.meta)
   const file = useApp((s) => s.file)
   const settings = useExportSettings()
+  const insights = useAi((s) => s.insights)
   const { visible } = useSlides()
 
   const [scope, setScope] = useState<Scope>('all')
@@ -72,9 +76,12 @@ export function ExportDialog() {
       t: s.t,
       width: s.image?.width ?? 0,
       height: s.image?.height ?? 0,
+      title: insights[s.id]?.title,
+      taken: insightDate(insights[s.id]),
     })
     return `${base}.${output === 'pdf' ? 'jpg' : EXT[settings.format]}`
-  }, [slides, settings.template, settings.format, videoName, output])
+  }, [slides, settings.template, settings.format, videoName, output, insights])
+  const described = slides.filter((s) => insights[s.id]).length
 
   const busy = progress !== null
   const lossy = output === 'pdf' || settings.format !== 'png'
@@ -214,6 +221,32 @@ export function ExportDialog() {
           </Field>
         )}
 
+        {described > 0 && output !== 'pdf' && (
+          <div className="-mt-2 flex flex-col gap-2 rounded-xl border border-line bg-bg-elev p-3 text-xs text-muted">
+            {settings.format === 'jpeg' ? (
+              <p className="flex gap-1.5">
+                <CalendarCheck className="mt-px size-3.5 shrink-0 text-accent-ink" aria-hidden />
+                <span>
+                  AI titles, captions and tags are saved inside each JPEG, plus the date taken from camera date stamps and dates you set, so photo apps sort them by when they were taken. The ZIP also gets photos.csv and photos.json.
+                </span>
+              </p>
+            ) : (
+              <p className="flex gap-1.5">
+                <Sparkles className="mt-px size-3.5 shrink-0" aria-hidden />
+                <span>Choose JPEG to save the AI dates, titles and tags inside the files.</span>
+              </p>
+            )}
+            {settings.format === 'jpeg' && (
+              <Switch
+                checked={settings.estimatedDates}
+                onChange={(estimatedDates) => settings.update({ estimatedDates })}
+                label="Include estimated years"
+                description="Also date photos whose year the AI guessed (written as 1 January of that year)."
+              />
+            )}
+          </div>
+        )}
+
         {lossy && (
           <Field label="Quality" aside={`${Math.round(settings.quality * 100)}%`}>
             <Slider
@@ -250,6 +283,11 @@ export function ExportDialog() {
               />
               <Button variant="ghost" aria-label="Reset file name template" onClick={() => settings.update({ template: DEFAULT_TEMPLATE })} icon={<RotateCcw />} />
             </div>
+            {described > 0 && settings.template !== PHOTO_TEMPLATE && (
+              <Button size="sm" variant="ghost" icon={<Sparkles />} className="mt-2" onClick={() => settings.update({ template: PHOTO_TEMPLATE })}>
+                Name by date &amp; title
+              </Button>
+            )}
             <div className="mt-2 flex flex-wrap gap-1.5">
               {TOKENS.map((t) => (
                 <button

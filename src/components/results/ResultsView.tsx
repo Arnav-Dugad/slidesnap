@@ -1,5 +1,7 @@
 import { motion } from 'framer-motion'
-import { Download, FilePlus2, History, Images, Layers, RefreshCw } from 'lucide-react'
+import { ArrowDownWideNarrow, Download, FilePlus2, Film, History, Images, Layers, RefreshCw, Search, Sparkles, X } from 'lucide-react'
+import { useMemo } from 'react'
+import { searchText, useAi } from '../../store/ai'
 import { useApp } from '../../store/app'
 import { useSlides } from '../../hooks/useSlides'
 import { useUi } from '../../store/ui'
@@ -18,11 +20,39 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
   const posterUrl = useApp((s) => s.posterUrl)
   const fromHistory = useApp((s) => s.fromHistory)
   const setExportOpen = useUi((s) => s.setExportOpen)
+  const setAiOpen = useUi((s) => s.setAiOpen)
+  const setOrder = useApp((s) => s.setOrder)
+  const insights = useAi((s) => s.insights)
+  const query = useAi((s) => s.query)
+  const setQuery = useAi((s) => s.setQuery)
+  const aiBusy = useAi((s) => s.progress !== null)
 
-  const { all, visible } = useSlides()
+  const { all, visible: shown } = useSlides()
   const unique = all.filter((s) => !s.duplicateOf).length
   const dups = all.length - unique
-  const moving = all.filter((s) => s.motion).length
+  const clips = all.filter((s) => s.video && !s.duplicateOf).length
+  const moving = all.filter((s) => s.motion && !s.video).length
+  const described = Object.keys(insights).length
+  const dated = shown.filter((s) => insights[s.id]?.year).length
+  // Search over AI titles, captions, tags and dates.
+  const visible = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return shown
+    return shown.filter((s) => {
+      const text = searchText(insights[s.id])
+      return words.every((w) => text.includes(w))
+    })
+  }, [shown, query, insights])
+
+  /** Oldest first by AI date; undated photos keep their place at the end. */
+  const sortByDate = () => {
+    const key = (id: string) => {
+      const i = insights[id]
+      return i?.year ? i.year * 10000 + (i.month || 6) * 100 + (i.day || 15) : Infinity
+    }
+    const ids = all.map((s) => s.id)
+    setOrder([...ids].sort((a, b) => key(a) - key(b) || ids.indexOf(a) - ids.indexOf(b)))
+  }
   const capturing = Object.keys(pending).length
 
   return (
@@ -53,6 +83,11 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
                 <Layers className="size-3.5" /> {dups} duplicate{dups === 1 ? '' : 's'} {showDuplicates ? 'shown' : 'hidden'}
               </span>
             )}
+            {clips > 0 && (
+              <span className="inline-flex items-center gap-1 text-xs">
+                <Film className="size-3.5" /> {clips} video clip{clips === 1 ? '' : 's'}
+              </span>
+            )}
             {moving > 0 && <span className="text-xs">{moving} in motion</span>}
             {fromHistory && (
               <span className="inline-flex items-center gap-1 text-xs text-accent-ink">
@@ -70,6 +105,15 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
           <Button variant="ghost" icon={<FilePlus2 />} onClick={onPick} className="flex-1 sm:flex-none">
             New video
           </Button>
+          <Button
+            variant="ghost"
+            icon={aiBusy ? <RefreshCw className="animate-spin" /> : <Sparkles />}
+            onClick={() => setAiOpen(true)}
+            disabled={!shown.length}
+            className="flex-1 sm:flex-none"
+          >
+            {aiBusy ? 'Describing…' : described ? 'AI' : 'Describe with AI'}
+          </Button>
           <Button variant="primary" icon={<Download />} onClick={() => setExportOpen(true)} disabled={!visible.length} aria-keyshortcuts="E" className="flex-1 sm:flex-none">
             Export
           </Button>
@@ -79,11 +123,37 @@ export function ResultsView({ onPick }: { onPick: () => void }) {
       <Timeline />
       <Toolbar visible={visible} all={all} />
 
-      <div className="flex items-center justify-between px-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h2 className="inline-flex items-center gap-2 text-sm font-medium text-muted">
           <Images className="size-4" /> {visible.length} shown
         </h2>
-        <p className="hidden text-xs text-subtle sm:block">Click to open · Ctrl/⌘ or Shift-click to select · drag to reorder</p>
+        {described > 0 ? (
+          <div className="flex flex-1 items-center justify-end gap-2">
+            <label className="relative w-full max-w-xs">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-subtle" aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search: beach, 2008, birthday…"
+                aria-label="Search photos by AI description"
+                className="h-8 w-full rounded-lg border border-line bg-bg-elev pl-8 pr-7 text-[13px] outline-none focus-visible:border-accent"
+              />
+              {query && (
+                <button type="button" aria-label="Clear search" onClick={() => setQuery('')} className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-subtle hover:text-fg">
+                  <X className="size-3.5" />
+                </button>
+              )}
+            </label>
+            {dated > 1 && (
+              <Button size="sm" variant="ghost" icon={<ArrowDownWideNarrow />} onClick={sortByDate}>
+                Sort by date
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p className="hidden text-xs text-subtle sm:block">Click to open · Ctrl/⌘ or Shift-click to select · drag to reorder</p>
+        )}
       </div>
       <Gallery slides={visible} />
       <Lightbox slides={visible} />

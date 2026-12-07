@@ -2,6 +2,7 @@
  * Recent sessions in IndexedDB (idb-keyval). Image blobs are stored once per
  * key so re-saving a session after edits only rewrites a small record.
  */
+import type { Insight } from '../ai/insight'
 import { createStore, del, get, set, keys } from 'idb-keyval'
 import type { Analysis, RunInfo } from '../engine/slides'
 import type { VideoMeta } from '../worker/protocol'
@@ -39,6 +40,8 @@ interface SessionRecord {
   showDuplicates: boolean
   /** Whether the saved images were cropped (absent on old records). */
   smartCrop?: boolean
+  /** AI descriptions per slide id. */
+  insights?: Record<string, Insight>
 }
 
 const written = new Set<string>()
@@ -81,6 +84,7 @@ export async function saveCurrentSession(): Promise<void> {
       order: s.order,
       showDuplicates: s.showDuplicates,
       smartCrop: s.smartCrop,
+      insights: (await import('./ai')).useAi.getState().insights,
     }
     await set(`session:${id}`, rec, store)
     const firstRun = allImages[s.runs[0]?.key] ? s.runs[0] : s.runs.find((r) => allImages[r.key])
@@ -149,7 +153,14 @@ export async function openSession(id: string): Promise<boolean> {
     smartCrop: rec.smartCrop ?? Object.values(images).some((i) => i.crop),
     finishedAt: 0,
   })
+  ;(await import('./ai')).useAi.getState().load(rec.insights ?? {})
   return true
+}
+
+/** Store AI descriptions with a saved session. */
+export async function saveInsights(id: string, insights: Record<string, Insight>): Promise<void> {
+  const rec = await get<SessionRecord>(`session:${id}`, store)
+  if (rec) await set(`session:${id}`, { ...rec, insights }, store)
 }
 
 // Keep the saved session in sync with edits (debounced).
