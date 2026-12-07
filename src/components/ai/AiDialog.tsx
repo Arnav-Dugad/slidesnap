@@ -36,6 +36,33 @@ export function AiDialog() {
   const [loading, setLoading] = useState(false)
   const [problem, setProblem] = useState<{ message: string; offline: boolean } | null>(null)
   const [check, setCheck] = useState(0)
+  // Chrome holds requests from a website to apps on this PC until the user
+  // answers its "local network access" prompt; say so if it takes a moment.
+  const [waiting, setWaiting] = useState(false)
+  const [lnaDenied, setLnaDenied] = useState(false)
+  useEffect(() => {
+    if (!(local && loading)) return setWaiting(false)
+    const t = setTimeout(() => setWaiting(true), 2500)
+    return () => clearTimeout(t)
+  }, [local, loading])
+  useEffect(() => {
+    if (!open || !local) return
+    let live = true
+    navigator.permissions
+      ?.query({ name: 'local-network-access' as PermissionName })
+      .then((p) => {
+        if (!live) return
+        setLnaDenied(p.state === 'denied')
+        p.onchange = () => {
+          setLnaDenied(p.state === 'denied')
+          if (p.state === 'granted') setCheck((c) => c + 1)
+        }
+      })
+      .catch(() => {}) // not a permission this browser knows
+    return () => {
+      live = false
+    }
+  }, [open, local])
   const [scope, setScope] = useState<Scope>('new')
 
   // Load the models this key / this Ollama can use (also checks the connection).
@@ -193,7 +220,20 @@ export function AiDialog() {
                   </div>
                 )
               })()}
-            {needsSetup && <LocalSetup problem={problem?.message ?? 'Ollama is running, but no model that can see images is installed yet.'} onRetry={() => setCheck((c) => c + 1)} loading={loading} />}
+            {waiting && !lnaDenied && (
+              <p className="mt-2 flex gap-2 rounded-xl border border-accent/40 bg-accent/10 p-3 text-xs leading-relaxed text-fg">
+                <ShieldCheck className="mt-px size-4 shrink-0 text-accent-ink" aria-hidden />
+                <span>
+                  Waiting for your browser’s permission. Look for a prompt next to the address bar asking to let this site <strong className="font-medium">access other apps and services on this device</strong>, and choose <strong className="font-medium">Allow</strong>. It only lets this page talk to Ollama on your PC.
+                </span>
+              </p>
+            )}
+            {lnaDenied && (
+              <p className="mt-2 rounded-xl border border-danger/40 bg-danger/10 p-3 text-xs leading-relaxed text-fg">
+                Your browser is blocking this site from talking to Ollama on your PC. Click the icon at the left of the address bar, open <strong className="font-medium">Site settings</strong>, set <strong className="font-medium">Local network access</strong> to Allow, then reload this page.
+              </p>
+            )}
+            {needsSetup && !lnaDenied && <LocalSetup problem={problem?.message ?? 'Ollama is running, but no model that can see images is installed yet.'} onRetry={() => setCheck((c) => c + 1)} loading={loading} />}
             <details className="mt-2 text-xs text-subtle">
               <summary className="cursor-pointer select-none hover:text-muted">Ollama address</summary>
               <input
@@ -320,7 +360,9 @@ function LocalSetup({ problem, onRetry, loading }: { problem: string; onRetry: (
             <Command cmd={`setx OLLAMA_ORIGINS "${origin}"`} />
           </li>
         )}
-        <li>If the browser asks to let this site connect to apps on your device, choose Allow.</li>
+        <li>
+          If the browser asks to let this site access apps on your device, choose Allow. (Blocked it by mistake? Address bar icon → Site settings → Local network access → Allow.)
+        </li>
       </ol>
       <Button size="sm" variant="ghost" className="mt-2" icon={loading ? <Loader2 className="animate-spin" /> : <RefreshCw />} onClick={onRetry}>
         Check again
