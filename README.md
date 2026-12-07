@@ -31,11 +31,15 @@ distinct slide as a full-resolution image. Download one, a ZIP, or a PDF.
    - <kbd>Ctrl</kbd>/<kbd>⌘</kbd>-click or <kbd>Shift</kbd>-click to select several slides. Drag cards (or use the grip button with the keyboard) to reorder them.
    - **Smart crop** trims whatever surrounds the slide: black letterbox / pillarbox bars, and in screen recordings the app window around it (title bar, toolbars, taskbar). It switches itself on when a video is clearly a screen recording or letterboxed. You get a notice and a one-click "Keep full frame".
    - Screen recordings often show the same slide twice in different framings, for example first in a window and then fullscreen. SlideSnap recognises these as duplicates and keeps the largest framing.
+   - **Video clips** playing inside a slideshow (a photo viewer playing a home video between photos) become one card each, marked *Clip*. Open one to play it; it exports as its own video file.
+   - **Describe with AI** (optional): Claude or Gemini, with your own API key, writes a title, caption and tags for each photo and reads the date. Many cameras of the 2000s printed the date into the corner ("11 10 2010"); the AI copies that stamp and otherwise estimates the year. Correct any title or date in the viewer, search the descriptions, and sort by date.
 4. **Export.**
    - Formats: PNG (lossless), JPEG or WebP, with quality and maximum-width settings.
    - Output: a ZIP, a PDF (one page per slide) or separate files.
    - File names follow a template such as `{name}_{index}_{timestamp}`.
    - You can also copy a single slide straight to the clipboard.
+   - Video clips export as MP4 (H.264, with sound), cut at the exact first and last frame and cropped like the photos. Or choose *Still frame* to export one image instead.
+   - With AI descriptions, JPEGs carry the date taken, caption, title and tags in their EXIF data, so Google Photos, Apple Photos and Windows sort them by when they were taken. Camera date stamps and dates you set are written as the date taken; estimated years only if you switch that on. *Name by date & title* gives files like `2010-10-11_Baby on the sofa_03.jpg`, and the ZIP includes `photos.csv` and `photos.json`.
 5. **Come back later.** Finished sessions are kept in your browser under **Recent sessions** (<kbd>H</kbd>). The slides are stored; the video is not.
 
 Press <kbd>?</kbd> in the app for every keyboard shortcut.
@@ -58,6 +62,8 @@ SlideSnap is an installable PWA: use your browser's *Install app* option and it 
 | Anything else, WebM, or fragmented MP4 | Falls back to the browser's `<video>` element, seeking frame by frame. Slower, but it works for any format the browser can play. |
 
 If a file can't be decoded at all (for example an HEVC video on a machine without HEVC support), the error screen explains why and gives a one-line `ffmpeg` command to convert it.
+
+**Laptops with two GPUs (e.g. Intel + NVIDIA):** browsers often run on the integrated Intel graphics. Measured on an i7-13650HX with an RTX 4060, exporting a video clip was about 20× faster with Chrome on the RTX: set your browser to *High performance* in Windows Settings → System → Display → Graphics, then restart it. The export dialog suggests this when it detects integrated Intel graphics.
 
 ---
 
@@ -96,6 +102,13 @@ The cut threshold adapts to each video: `median + k · MAD` of the scores, so no
 - Nested windows are peeled one level at a time.
 - This is only used when the same box recurs across the video. In an ordinary slide deck, a picture slide may look boxed, but that is never consistent, so nothing changes there.
 
+**Video clips.** A clip is a stretch where the picture keeps changing that is neither a transition nor a Ken Burns pan:
+- A transition's frames are a blend of the pictures on either side (fitted as `a·before + b·after + c`, which also covers fades to black).
+- A Ken Burns pan is a still picture moving along a smooth path: each frame is the previous one shifted and zoomed. Consecutive 64×36 thumbnails are aligned, and a stretch counts as a pan when alignment explains most steps and the path doesn't wobble (handheld footage does).
+- Footage is never dead still: even a calm moment changes a little (noise, small movements), while a photo held on screen repeats exactly. Calm moments therefore don't split a clip.
+- Clips are left out of the statistics that set the cut threshold. Otherwise a minute of footage would raise it until real cuts between photos stopped counting.
+- Exporting a clip decodes the frames around each approximate boundary to find the exact cut, then trims, crops and re-encodes it with [Mediabunny](https://mediabunny.dev) in a worker.
+
 **Pass 2: best frame per slide.**
 - Encoders keep sharpening a still picture for about a second after a cut. Pass 1 therefore keeps the *latest* full-resolution frame of every still stretch: GPU bitmaps up to a memory budget, then PNGs.
 - Most slides are captured without decoding anything again. This is about 5× faster than seeking, and the frame is at least as sharp.
@@ -127,7 +140,7 @@ npm run preview    # serve the production build
 - **Real-video checks.** Needs [ffmpeg](https://ffmpeg.org/) on your PATH.
 
   ```bash
-  npm run videos   # renders 9 test videos into test-videos/ (with ground truth)
+  npm run videos   # renders 10 test videos into test-videos/ (with ground truth)
   npm run verify   # decodes each one and checks the detected slides at all 3 presets
   ```
 
@@ -141,6 +154,7 @@ npm run preview    # serve the production build
   - WebM/VP8
   - a long 720p file with the index at the end
   - a screen recording of a photo viewer: photos in an app window, then fullscreen with on-screen controls; one photo in both framings
+  - a photo slideshow with home-video clips (handheld, tripod, short) and a fast Ken Burns pan that must stay a photo
 
   The last report is in [docs/verification.txt](docs/verification.txt). You can also drop any of these files into the running app.
 
@@ -154,16 +168,17 @@ npm run preview    # serve the production build
 
 ```
 src/
-  engine/      signatures, diff scores, thresholds, segmentation, hashing, crop (pure TS, unit-tested)
+  engine/      signatures, diff scores, thresholds, segmentation, clips, hashing, crop (pure TS, unit-tested)
+  ai/          Claude and Gemini photo descriptions (prompt, schema, providers)
   decode/      mp4box demuxing, WebCodecs decoding, <video> fallback
   worker/      the engine worker and its typed message protocol
   store/       app state (zustand), session history (IndexedDB), export settings
-  export/      image encoding, ZIP (fflate), PDF writer, filename templates
+  export/      image encoding, EXIF, clip export worker, ZIP (fflate), PDF writer, filename templates
   components/  landing, processing, results (timeline, gallery, viewer), dialogs, UI kit
 scripts/       test-video generator, verifier, icon generator
 ```
 
-Stack: Vite, React, TypeScript (strict), Tailwind CSS, Framer Motion, mp4box.js, WebCodecs, fflate, idb-keyval, dnd-kit, vite-plugin-pwa.
+Stack: Vite, React, TypeScript (strict), Tailwind CSS, Framer Motion, mp4box.js, WebCodecs, Mediabunny, fflate, idb-keyval, dnd-kit, vite-plugin-pwa, and (loaded only when used) the Anthropic and Google Gen AI SDKs.
 
 ---
 
@@ -184,6 +199,7 @@ It's a static site: deploy the `dist/` folder anywhere.
 - No server and no analytics.
 - Nothing is uploaded: the video is read straight from your disk by your browser.
 - History lives in your browser's IndexedDB. Clear it from **Recent sessions → Clear all**.
+- **AI descriptions are opt-in.** Only the photos you choose to describe are sent, directly from your browser to Anthropic (Claude) or Google (Gemini), resized to at most 1568 px, plus an enlarged strip of their bottom edge for date stamps. Gemini requests are sent with `store: false`. Your API key stays in your browser: in memory for the tab, or in local storage if you tick *Remember on this device*. Usage is billed to your own account.
 
 ## License
 

@@ -1,3 +1,6 @@
+> slidesnap@1.0.0 verify
+> tsx scripts/verify-videos.ts
+
 01-hard-cuts.mp4  (139 samples)
   hard       ✓ 8/8 runs, 8/8 unique, T=0.142
   balanced   ✓ 8/8 runs, 8/8 unique, T=0.100
@@ -34,5 +37,9 @@
   hard       ✓ 11/11 runs, 9/9 unique, T=0.142, content mode
   balanced   ✓ 11/11 runs, 9/9 unique, T=0.100, content mode
   everything ✓ 11/11 runs, 9/9 unique, T=0.052, content mode
+10-photos-with-clips.mp4  (144 samples)
+  hard       ✓ 8/8 runs, 8/8 unique, T=0.142, 3 video clips, content mode
+  balanced   ✓ 8/8 runs, 8/8 unique, T=0.100, 3 video clips, content mode
+  everything ✓ 8/8 runs, 8/8 unique, T=0.052, 3 video clips, content mode
 
 All videos verified ✓
